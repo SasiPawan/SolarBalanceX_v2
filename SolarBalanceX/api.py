@@ -1,0 +1,250 @@
+"""SolarBalance-X JSON API for the Liquid Glass (Next.js) frontend.
+
+Run:   uvicorn api:app --port 8000        (or run run_api.py in VS Code)
+
+It wraps the same pipeline as the Streamlit dashboard (src/pipeline.py), so both
+front-ends show identical numbers. Models are trained once and cached in artifacts/.
+"""
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from src import config as C
+from src import coverage as COV
+from src import pipeline as P
+from src import recommend as REC
+from src import regimes as RG
+from src import whatif as WI
+from src.data import FEATURES, generate_synthetic
+
+app = FastAPI(title="SolarBalance-X API", version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+# ------------------------------------------------------------------ model state
+_state: dict[str, Any] = {"res": None, "eval": None, "error": None, "message": "Starting...", "progress": 0.0}
+_lock = threading.Lock()
+
+
+def _load() -> None:
+    def progress(msg: str, frac: float) -> None:
+        _state["message"], _state["progress"] = msg, float(frac)
+
+    try:
+        res = P.run(generate_synthetic(), progress=progress)
+        _state["res"] = res
+        _state["message"], _state["progress"] = "Ready", 1.0
+    except Exception as exc:  # surfaced through /api/status
+        _state["error"] = str(exc)
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    threading.Thread(target=_load, daemon=True).start()
+
+
+def res() -> dict:
+    if _state["error"]:
+        raise HTTPException(500, f"Model preparation failed: {_state['error']}")
+    if _state["res"] is None:
+        raise HTTPException(503, f"Models are still loading: {_state['message']}")
+    return _state["res"]
+
+
+# ------------------------------------------------------------------ helpers
+def _r(x: Any, nd: int = 1) -> Any:
+    if x is None:
+        return None
+    x = float(x)
+    return None if not np.isfinite(x) else round(x, nd)
+
+
+def _records(df: pd.DataFrame, nd: int = 3) -> list[dict]:
+    out = []
+    for row in df.to_dict(orient="records"):
+        out.append({k: (_r(v, nd) if isinstance(v, (int, float, np.floating, np.integer)) and not isinstance(v, bool)
+                        else v) for k, v in row.items()})
+    return out
+
+
+def _full_days(r: dict) -> list[pd.Timestamp]:
+    idx = r["test"].index.normalize()
+    counts = pd.Series(1, index=idx).groupby(level=0).size()
+    return list(counts[counts == 24].index)
+
+
+def _rows(r: dict, day: pd.Timestamp) -> np.ndarray:
+    return np.where(r["test"].index.normalize() == day)[0]
+
+
+def _resolve_day(r: dict, date: str | None) -> pd.Timestamp:
+    days = _full_days(r)
+    if not days:
+        raise HTTPException(500, "No complete forecast days available")
+    if date is None:
+        target = pd.Timestamp.today().normalize()
+    else:
+        try:
+            target = pd.Timestamp(date).normalize()
+        except Exception:
+            raise HTTPException(400, f"Invalid date: {date}")
+    if target in days:
+        return target
+    return min(days, key=lambda d: abs(d - target))
+
+
+def _ramp(r: dict, rows: np.ndarray) -> dict:
+    hours = r["test"].index.hour.values[rows]
+    ramp = COV.evening_ramp(r["pv_c"][rows], r["d_c"][rows], hours)
+    thr = r["ramp_threshold"]
+    p = float(np.mean(ramp > thr))
+    return {"alert": p >= 0.5, "probability_pct": int(round(100 * p)),
+            "median_ramp_kw": int(round(float(np.median(ramp)))), "threshold_kw": int(round(thr))}
+
+
+# ------------------------------------------------------------------ endpoints
+@app.get("/api/status")
+def status() -> dict:
+    return {"ready": _state["res"] is not None, "message": _state["message"],
+            "progress": _state["progress"], "error": _state["error"]}
+
+
+@app.get("/api/meta")
+def meta() -> dict:
+    r = res()
+    days = _full_days(r)
+    return {
+        "first_day": days[0].strftime("%Y-%m-%d"),
+        "last_day": days[-1].strftime("%Y-%m-%d"),
+        "default_day": _resolve_day(r, None).strftime("%Y-%m-%d"),
+        "pv_capacity_kw": _r(r["pv_cap"], 0),
+        "train_period": [r["train"].index.min().strftime("%Y-%m-%d"), r["train"].index.max().strftime("%Y-%m-%d")],
+        "train_seconds": _r(r.get("train_seconds", 0), 1),
+        "scenarios_per_hour": int(r["pv_c"].shape[1]),
+        "regimes": list(r["regimes"]["names"].values()),
+        "site": {"latitude": C.LATITUDE, "longitude": C.LONGITUDE, "name": "Bengaluru campus (synthetic)"},
+    }
+
+
+@app.get("/api/day")
+def day(date: str | None = Query(None, description="YYYY-MM-DD"),
+        battery_kwh: float = Query(0.0, ge=0, le=10000)) -> dict:
+    r = res()
+    d = _resolve_day(r, date)
+    rows = _rows(r, d)
+    test = r["test"]
+    s = r["sum_c"].iloc[rows]
+    Qp, Qd = r["Qpv"][rows], r["Qd"][rows]
+    gbal = r["attr"]["balance"].iloc[rows]
+
+    regime = RG.assign(r["regimes"], s["bal_q50"].values)
+    ramp = _ramp(r, rows)
+    bands = COV.kpis_with_bands(r["pv_c"][rows], r["d_c"][rows])
+    plan = REC.build_plan(s, gbal, regime, ramp, bands, battery_kwh=battery_kwh)
+    nar = REC.grounded_narrative(plan, use_llm=False)
+
+    hours = []
+    for i in range(len(rows)):
+        drivers = gbal.iloc[i].drop("base")
+        drivers = drivers.reindex(drivers.abs().sort_values(ascending=False).index)
+        hours.append({
+            "hour": int(test.index[rows[i]].hour),
+            "balance": {k: _r(s[f"bal_q{k}"].iloc[i]) for k in ("05", "25", "50", "75", "95")},
+            "p_deficit": _r(s["p_deficit"].iloc[i], 3),
+            "pv": {"q05": _r(Qp[i, 0]), "q50": _r(Qp[i, 3]), "q95": _r(Qp[i, -1])},
+            "demand": {"q05": _r(Qd[i, 0]), "q50": _r(Qd[i, 3]), "q95": _r(Qd[i, -1])},
+            "actual": {"pv": _r(test["pv_kw"].iloc[rows[i]]), "demand": _r(test["demand_kw"].iloc[rows[i]]),
+                       "balance": _r(test["balance_kw"].iloc[rows[i]])},
+            "weather": {"temp_fc": _r(test["temp_fc"].iloc[rows[i]]), "cloud_fc": _r(test["cloud_fc"].iloc[rows[i]], 2)},
+            "drivers": [{"name": n, "kw": _r(v)} for n, v in drivers.head(4).items()],
+        })
+
+    kp = {k: {p: _r(bands.loc[k, p], 3 if "coverage" in k or k == "utilisation" else 0) for p in ("p5", "p50", "p95")}
+          for k in ("hourly_coverage", "utilisation", "surplus_kwh", "deficit_kwh")}
+    return {
+        "date": d.strftime("%Y-%m-%d"),
+        "requested": date,
+        "regime": regime,
+        "ramp": ramp,
+        "kpis": kp,
+        "deficit_hours_p70": int((s["p_deficit"] >= 0.7).sum()),
+        "hours": hours,
+        "plan": plan,
+        "briefing": {"text": nar["text"], "source": nar["source"], "validated": bool(nar["validated"])},
+    }
+
+
+class WhatIf(BaseModel):
+    date: str | None = None
+    horizon: str = Field("day", pattern="^(day|week)$")
+    pv_mult: float = Field(1.0, ge=0.25, le=3.0)
+    growth_pct: float = Field(0.0, ge=-20, le=50)
+    battery_kwh: float = Field(0.0, ge=0, le=4000)
+    battery_kw: float = Field(250.0, ge=0, le=2000)
+    efficiency: float = Field(0.9, ge=0.7, le=0.98)
+    flex_pct: float = Field(0.0, ge=0, le=30)
+    d_temp: float = Field(0.0, ge=-5, le=5)
+    d_cloud: float = Field(0.0, ge=-0.5, le=0.5)
+
+
+@app.post("/api/whatif")
+def whatif(q: WhatIf) -> dict:
+    r = res()
+    d = _resolve_day(r, q.date)
+    test = r["test"]
+    if q.horizon == "day":
+        wrows = _rows(r, d)
+    else:
+        wrows = np.where((test.index >= d) & (test.index < d + pd.Timedelta(days=7)))[0]
+    n_s = 200
+    Xw = test.iloc[wrows]
+    base_pv = r["pv_c"][wrows][:, :n_s].astype(float)
+    base_d = r["d_c"][wrows][:, :n_s].astype(float)
+    if q.d_temp != 0 or q.d_cloud != 0:
+        pv_s, d_s = WI.reforecast(r["models_pv"], r["models_d"], Xw[FEATURES], r["dep"], r["k_pv"], r["k_d"],
+                                  r["pv_cap"], q.d_temp, q.d_cloud, n_scen=n_s)
+    else:
+        pv_s, d_s = base_pv, base_d
+    base_res, *_ = WI.scenario_kpis(base_pv, base_d, 0, 0)
+    pv_new = pv_s * q.pv_mult
+    d_new = d_s * (1 + q.growth_pct / 100)
+    shift = WI.shift_plan(np.median(pv_new, 1), np.median(d_new, 1), Xw.index, q.flex_pct / 100)
+    d_new = np.clip(d_new + shift[:, None], 0, None)
+    new_res, used, grid, spill, socs = WI.scenario_kpis(pv_new, d_new, q.battery_kwh, q.battery_kw, q.efficiency)
+
+    kpis = {}
+    for key in ("coverage_pct", "utilisation_pct", "grid_import_kwh", "spilled_surplus_kwh", "deficit_hours"):
+        kpis[key] = {"base": _r(base_res[key].median()), "scenario": _r(new_res[key].median()),
+                     "p5": _r(new_res[key].quantile(0.05)), "p95": _r(new_res[key].quantile(0.95))}
+    series = [{"t": ts.strftime("%Y-%m-%dT%H:%M"),
+               "base": _r(b), "scenario": _r(n), "grid": _r(g), "soc": _r(sc)}
+              for ts, b, n, g, sc in zip(Xw.index, np.median(base_pv - base_d, 1), np.median(pv_new - d_new, 1),
+                                         np.median(grid, 1), np.median(socs, 1))]
+    return {"date": d.strftime("%Y-%m-%d"), "horizon": q.horizon, "kpis": kpis, "series": series}
+
+
+@app.get("/api/evaluation")
+def evaluation() -> dict:
+    r = res()
+    with _lock:
+        if _state["eval"] is None:
+            _state["eval"] = P.evaluation(r)
+    ev = _state["eval"]
+    return {
+        "accuracy": _records(ev["accuracy"]),
+        "balance_uncertainty": _records(ev["balance_uncertainty"]),
+        "value": _records(ev["value"]),
+        "dm_crps": {k: _r(v, 4) for k, v in ev["dm_crps"].items()},
+        "dm_cost": {k: _r(v, 4) for k, v in ev["dm_cost"].items()},
+    }

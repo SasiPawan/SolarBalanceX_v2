@@ -1,0 +1,261 @@
+@import "tailwindcss";
+
+@theme {
+  --color-void: #050507;
+  --color-deep: #0b0b0f;
+  --color-chrome: #e2e4e9;
+  --color-chrome-muted: #9ba1ae;
+  --color-laser: #ff0a3c;
+  --color-laser-deep: #99001f;
+  --color-laser-spec: #ff4d6d;
+
+  --font-display: "Syne Variable", "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+}
+
+:root {
+  --chrome-gradient: linear-gradient(135deg, #ffffff 0%, #a3a9b5 45%, #4a4e58 50%, #d8dce3 100%);
+  --rim-gradient: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.45) 0%,
+    rgba(255, 255, 255, 0.05) 35%,
+    rgba(255, 10, 60, 0.25) 70%,
+    rgba(255, 255, 255, 0.3) 100%
+  );
+  --glass-fill: rgba(12, 12, 16, 0.55);
+  --glass-depth: inset 0 1px 1px rgba(255, 255, 255, 0.35), inset 0 -2px 6px rgba(0, 0, 0, 0.8),
+    inset 0 0 24px rgba(255, 10, 60, 0.06);
+  color-scheme: dark;
+}
+
+html {
+  background: #050507;
+  scroll-behavior: smooth;
+}
+
+body {
+  background: radial-gradient(1200px 700px at 80% -10%, rgba(153, 0, 31, 0.22), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgba(255, 10, 60, 0.08), transparent 60%), #050507;
+  color: #e2e4e9;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+::selection {
+  background: rgba(255, 10, 60, 0.45);
+  color: #fff;
+}
+
+/* Custom lens cursor replaces the system cursor on precise pointers. */
+@media (pointer: fine) {
+  html.lens-cursor,
+  html.lens-cursor * {
+    cursor: none !important;
+  }
+  html.lens-cursor input[type="text"],
+  html.lens-cursor textarea {
+    cursor: text !important;
+  }
+}
+
+/* ------------------------------------------------------------- chrome type */
+.chrome-text {
+  background: var(--chrome-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.mono-label {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #9ba1ae;
+}
+
+/* ------------------------------------------------------------- liquid glass */
+.glass {
+  position: relative;
+  isolation: isolate;
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: var(--glass-depth), 0 30px 60px -30px rgba(0, 0, 0, 0.9);
+  --mouse-x: 50%;
+  --mouse-y: 0%;
+  --glint-opacity: 0;
+}
+
+/* 1px specular rim: gradient painted only on the border ring via mask compositing,
+   then rippled by the SVG turbulence filter. */
+.glass-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--rim-gradient);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: url(#liquid-ripple);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Rim highlight that follows the cursor and catches the chrome edge. */
+.glass-rim-glint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: radial-gradient(
+    180px circle at var(--mouse-x) var(--mouse-y),
+    rgba(255, 255, 255, 0.95),
+    rgba(255, 77, 109, 0.55) 35%,
+    transparent 70%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: var(--glint-opacity);
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Surface glint gliding across the glass body. */
+.glass-glint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+      420px circle at var(--mouse-x) var(--mouse-y),
+      rgba(255, 255, 255, 0.075),
+      rgba(255, 10, 60, 0.035) 40%,
+      transparent 65%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 30%);
+  opacity: calc(0.35 + var(--glint-opacity) * 0.65);
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.liquid-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), rgba(255, 10, 60, 0.45), transparent);
+  filter: url(#liquid-ripple);
+}
+
+/* ------------------------------------------------------------- crimson energy */
+@keyframes core-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.laser-core {
+  background: radial-gradient(closest-side, #ff4d6d 0%, #ff0a3c 35%, rgba(153, 0, 31, 0.6) 70%, transparent 100%);
+  filter: blur(6px);
+  animation: core-pulse 2.4s ease-in-out infinite;
+}
+
+.laser-glow {
+  box-shadow: 0 0 12px rgba(255, 10, 60, 0.75), 0 0 32px rgba(255, 10, 60, 0.35);
+}
+
+@keyframes liquid-wave {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.liquid-wave {
+  animation: liquid-wave 2.2s linear infinite;
+}
+
+/* ------------------------------------------------------------- chrome range input */
+.chrome-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  background: transparent;
+}
+.chrome-range:focus-visible {
+  outline: none;
+}
+.chrome-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #99001f 0%,
+    #ff0a3c var(--fill, 50%),
+    rgba(255, 255, 255, 0.1) var(--fill, 50%)
+  );
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+.chrome-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.chrome-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #99001f, #ff0a3c);
+}
+.chrome-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: conic-gradient(from 210deg, #fff, #a3a9b5, #4a4e58, #d8dce3, #fff, #8a909c, #fff);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8), inset 0 1px 1px rgba(255, 255, 255, 0.8);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.chrome-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 210deg, #fff, #a3a9b5, #4a4e58, #d8dce3, #fff, #8a909c, #fff);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+.chrome-range:active::-webkit-slider-thumb,
+.chrome-range:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.25);
+  box-shadow: 0 0 0 4px rgba(255, 10, 60, 0.25), 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+
+/* ------------------------------------------------------------- misc */
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .laser-core {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
