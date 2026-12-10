@@ -8,25 +8,24 @@ import { DEFAULT_GLASS, useDashboard } from "@/lib/store";
 export function RefractionControl() {
   const { glass, setGlass, webglReady } = useDashboard();
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       <button
         type="button"
         role="switch"
         aria-checked={glass.refraction}
         onClick={() => setGlass({ refraction: !glass.refraction })}
-        className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-left"
+        className="flex cursor-pointer items-center justify-between rounded-2xl border border-white/10 bg-black/30 px-4 py-3 text-left transition-colors hover:border-white/20"
       >
         <span>
           <span className="block text-sm text-chrome">Glass refraction</span>
           <span className="mono-label">{glass.refraction ? "Transmission · on" : "Obsidian · opaque"}</span>
         </span>
-        <span className={`relative h-6 w-11 rounded-full transition-colors ${glass.refraction ? "bg-laser/80" : "bg-white/10"}`}>
+        <span className={`relative h-6 w-11 rounded-full transition-colors duration-200 ${glass.refraction ? "bg-laser/80" : "bg-white/10"}`}>
           <motion.span
-            layout
-            transition={{ type: "spring", stiffness: 500, damping: 30 }}
-            className="absolute top-0.5 h-5 w-5 rounded-full"
+            animate={{ x: glass.refraction ? 20 : 0 }}
+            transition={{ type: "spring", stiffness: 500, damping: 32 }}
+            className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full will-change-transform"
             style={{
-              left: glass.refraction ? 22 : 2,
               background: "conic-gradient(from 210deg, #fff, #a3a9b5, #4a4e58, #d8dce3, #fff)",
               boxShadow: "0 1px 3px rgba(0,0,0,0.8)",
             }}

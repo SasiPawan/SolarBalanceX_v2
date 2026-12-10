@@ -20,8 +20,8 @@ export function ChromeButton({ children, href, onClick, variant = "core", classN
   const [hover, setHover] = useState(false);
   const mx = useMotionValue(0);
   const my = useMotionValue(0);
-  const x = useSpring(mx, { stiffness: 220, damping: 16, mass: 0.4 });
-  const y = useSpring(my, { stiffness: 220, damping: 16, mass: 0.4 });
+  const x = useSpring(mx, { stiffness: 280, damping: 24, mass: 0.35 });
+  const y = useSpring(my, { stiffness: 280, damping: 24, mass: 0.35 });
 
   const onMove = (e: React.PointerEvent) => {
     const r = ref.current?.getBoundingClientRect();
@@ -48,7 +48,7 @@ export function ChromeButton({ children, href, onClick, variant = "core", classN
       onPointerLeave={reset}
       style={{ x, y }}
       whileTap={{ scale: 0.96 }}
-      className={`glass group relative inline-flex select-none items-center gap-3 overflow-hidden rounded-full px-7 py-3.5 font-mono text-[0.78rem] font-medium uppercase tracking-[0.2em] text-chrome focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-laser ${className}`}
+      className={`glass group relative inline-flex cursor-pointer select-none items-center gap-3 overflow-hidden rounded-full px-7 py-3.5 font-mono text-[0.78rem] font-medium uppercase tracking-[0.2em] text-chrome will-change-transform focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-laser ${className}`}
       {...(href ? {} : { type: "button" as const })}
     >
       <span aria-hidden className="glass-rim" />
@@ -60,7 +60,7 @@ export function ChromeButton({ children, href, onClick, variant = "core", classN
             className="absolute inset-x-0 bottom-0 h-[160%]"
             initial={false}
             animate={{ y: hover ? "0%" : "100%" }}
-            transition={{ type: "spring", stiffness: 120, damping: 18 }}
+            transition={{ type: "spring", stiffness: 180, damping: 22 }}
           >
             <svg className="absolute -top-2 left-0 h-3 w-[200%] liquid-wave" viewBox="0 0 200 12" preserveAspectRatio="none">
               <path d="M0 6 Q 12.5 0 25 6 T 50 6 T 75 6 T 100 6 T 125 6 T 150 6 T 175 6 T 200 6 V12 H0Z" fill="#ff0a3c" />

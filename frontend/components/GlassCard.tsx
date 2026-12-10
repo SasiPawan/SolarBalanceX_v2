@@ -24,14 +24,14 @@ export function GlassCard({ children, className = "", as: Tag = "div", radius = 
       <span aria-hidden className="glass-glint" />
       <span aria-hidden className="glass-rim" />
       <span aria-hidden className="glass-rim-glint" />
-      <div className="relative z-[4] h-full">{children}</div>
+      <div className="relative z-[4] flex h-full flex-col">{children}</div>
     </Tag>
   );
 }
 
 export function CardHeader({ kicker, title, right }: { kicker: string; title: string; right?: ReactNode }) {
   return (
-    <div className="mb-4 flex items-start justify-between gap-3">
+    <div className="mb-4 flex shrink-0 items-start justify-between gap-3">
       <div>
         <div className="mono-label">{kicker}</div>
         <h3 className="mt-1 font-display text-lg font-semibold tracking-tight text-chrome">{title}</h3>

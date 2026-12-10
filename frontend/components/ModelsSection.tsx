@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CardHeader, GlassCard } from "./GlassCard";
 import { Reveal } from "./TelemetryGrid";
 import { api, type Evaluation } from "@/lib/api";
+import { useDebounced } from "@/lib/hooks";
 import { useDashboard } from "@/lib/store";
 
 function Table({ rows }: { rows: Record<string, string | number | null>[] }) {
@@ -34,17 +35,19 @@ function Table({ rows }: { rows: Record<string, string | number | null>[] }) {
 }
 
 export function ModelsSection() {
-  const { source, meta } = useDashboard();
+  const { source, meta, costDeficit, costSurplus } = useDashboard();
   const [ev, setEv] = useState<Evaluation | null>(null);
+  const cd = useDebounced(costDeficit, 250);
+  const cs = useDebounced(costSurplus, 250);
   useEffect(() => {
     if (source !== "live") return;
     const ac = new AbortController();
-    api.evaluation(ac.signal).then(setEv).catch(() => undefined);
+    api.evaluation(cd, cs, ac.signal).then(setEv).catch(() => undefined);
     return () => ac.abort();
-  }, [source]);
+  }, [source, cd, cs]);
 
   return (
-    <section id="models" className="relative px-5 py-24 sm:px-10">
+    <section id="models" className="relative scroll-mt-16 px-5 py-24 sm:px-10">
       <Reveal className="mb-10">
         <div className="mono-label">04 · Model evaluation</div>
         <h2 className="mt-2 font-display text-4xl font-bold tracking-tight chrome-text sm:text-6xl">Measured, not claimed.</h2>

@@ -21,7 +21,7 @@ const START = -135;
 export function RotaryKnob({ value, min, max, step, onChange, label, unit = "", size = 148 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const toAngle = useCallback((v: number) => START + ((v - min) / (max - min)) * SWEEP, [min, max]);
-  const angle = useSpring(toAngle(value), { stiffness: 260, damping: 18, mass: 0.9 });
+  const angle = useSpring(toAngle(value), { stiffness: 320, damping: 26, mass: 0.7 });
   const arc = useTransform(angle, (a) => (a - START) / SWEEP);
 
   useEffect(() => {
@@ -85,7 +85,7 @@ export function RotaryKnob({ value, min, max, step, onChange, label, unit = "", 
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onKeyDown={onKey}
-        className="relative touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-laser/70 focus-visible:ring-offset-4 focus-visible:ring-offset-black"
+        className="relative cursor-grab touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-laser/70 focus-visible:ring-offset-4 focus-visible:ring-offset-black active:cursor-grabbing"
         style={{ width: size, height: size }}
       >
         {/* tick ring + crimson energy arc */}

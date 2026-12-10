@@ -12,10 +12,17 @@ const parse = (s: string) => {
   return { y, m: m - 1, d };
 };
 
-type Props = { value: string; min: string; max: string; onChange: (v: string) => void };
+type Props = {
+  value: string;
+  min: string;
+  max: string;
+  onChange: (v: string) => void;
+  placement?: "bottom" | "top";
+  compact?: boolean;
+};
 
 /** Liquid-glass calendar limited to the forecast window (all of 2026). */
-export function GlassDatePicker({ value, min, max, onChange }: Props) {
+export function GlassDatePicker({ value, min, max, onChange, placement = "bottom", compact = false }: Props) {
   const [open, setOpen] = useState(false);
   const v = parse(value);
   const [view, setView] = useState({ y: v.y, m: v.m });
@@ -60,7 +67,7 @@ export function GlassDatePicker({ value, min, max, onChange }: Props) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="glass flex w-full items-center justify-between gap-6 rounded-2xl px-4 py-3 text-left"
+        className="glass flex w-full cursor-pointer items-center justify-between gap-6 rounded-2xl px-4 py-3 text-left"
       >
         <span aria-hidden className="glass-rim" />
         <span className="relative z-10">
@@ -78,12 +85,14 @@ export function GlassDatePicker({ value, min, max, onChange }: Props) {
           <motion.div
             role="dialog"
             aria-label="Choose a forecast day"
-            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            initial={{ opacity: 0, y: placement === "top" ? 6 : -6, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.97 }}
+            exit={{ opacity: 0, y: placement === "top" ? 6 : -6, scale: 0.97 }}
             transition={{ type: "spring", stiffness: 420, damping: 30 }}
-            className="glass absolute left-0 top-[calc(100%+10px)] z-40 w-[320px] origin-top-left rounded-3xl p-4"
-            style={{ background: "rgba(12,12,16,0.82)" }}
+            className={`glass absolute left-0 z-40 rounded-3xl ${
+              placement === "top" ? "bottom-[calc(100%+10px)] origin-bottom-left" : "top-[calc(100%+10px)] origin-top-left"
+            } ${compact ? "w-full p-3" : "w-[320px] p-4"}`}
+            style={{ background: "rgba(12,12,16,0.92)" }}
           >
             <span aria-hidden className="glass-rim" />
             <div className="relative z-10">

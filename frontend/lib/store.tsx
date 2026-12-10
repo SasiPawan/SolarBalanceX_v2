@@ -30,10 +30,25 @@ export const DEFAULT_GLASS: GlassSettings = {
 };
 
 type Source = "connecting" | "loading-models" | "live" | "demo";
+export type DataMode = "synthetic" | "upload";
 
 type Ctx = {
   source: Source;
   statusMessage: string;
+  progress: number;
+  dataMode: DataMode;
+  setDataMode: (m: DataMode) => void;
+  uploadError: string | null;
+  uploadedFileName: string | null;
+  retrainModels: () => Promise<void>;
+  switchToSynthetic: () => Promise<void>;
+  uploadCsv: (file: File) => Promise<void>;
+  costDeficit: number;
+  setCostDeficit: (v: number) => void;
+  costSurplus: number;
+  setCostSurplus: (v: number) => void;
+  showActual: boolean;
+  setShowActual: (v: boolean) => void;
   meta: Meta | null;
   date: string | null;
   setDate: (d: string) => void;
@@ -51,6 +66,15 @@ const DashboardContext = createContext<Ctx | null>(null);
 export function DashboardProvider({ children }: { children: ReactNode }) {
   const [source, setSource] = useState<Source>("connecting");
   const [statusMessage, setStatusMessage] = useState("Connecting to the forecasting API...");
+  const [progress, setProgress] = useState(0);
+  const [dataMode, setDataMode] = useState<DataMode>("synthetic");
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [costDeficit, setCostDeficitState] = useState(12);
+  const [costSurplus, setCostSurplusState] = useState(4);
+  const [showActual, setShowActual] = useState(true);
+  const [reloadSeq, setReloadSeq] = useState(0);
+
   const [meta, setMeta] = useState<Meta | null>(null);
   const [date, setDateState] = useState<string | null>(null);
   const [day, setDay] = useState<DayData | null>(null);
@@ -58,17 +82,18 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [glass, setGlassState] = useState<GlassSettings>(DEFAULT_GLASS);
   const [webglReady, setWebglReady] = useState(false);
   const headlineRef = useRef<HTMLDivElement | null>(null);
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // 1) Find the API (wait while it trains), else fall back to labelled demo data.
-  useEffect(() => {
+  const startPolling = useCallback((resetDate = false) => {
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (pollTimer.current) clearTimeout(pollTimer.current);
 
     const toDemo = () => {
       if (cancelled) return;
       const today = new Date();
       const iso = `2026-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
       setSource("demo");
+      setProgress(0);
       setStatusMessage("API offline: showing demo data");
       setMeta({ ...DEMO_META, default_day: iso });
       setDateState((d) => d ?? iso);
@@ -78,30 +103,41 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       try {
         const st = await api.status();
         if (cancelled) return;
-        if (st.error) return toDemo();
+        setProgress(st.progress ?? 0);
+        if (st.source) setDataMode(st.source);
+        if (st.error) {
+          setUploadError(st.error);
+          return toDemo();
+        }
         if (!st.ready) {
           setSource("loading-models");
-          setStatusMessage(`${st.message} (${Math.round(st.progress * 100)}%)`);
-          timer = setTimeout(() => poll(attempt + 1), 1500);
+          setStatusMessage(`${st.message} (${Math.round((st.progress ?? 0) * 100)}%)`);
+          pollTimer.current = setTimeout(() => poll(attempt + 1), 1200);
           return;
         }
         const m = await api.meta();
         if (cancelled) return;
         setMeta(m);
         setSource("live");
+        setProgress(1);
         setStatusMessage("Live model");
-        setDateState((d) => d ?? m.default_day);
+        setDateState((d) => (resetDate || !d || d < m.first_day || d > m.last_day ? m.default_day : d));
+        setReloadSeq((s) => s + 1);
       } catch {
-        if (attempt < 2) timer = setTimeout(() => poll(attempt + 1), 1200);
+        if (attempt < 2) pollTimer.current = setTimeout(() => poll(attempt + 1), 1200);
         else toDemo();
       }
     };
     poll(0);
+
     return () => {
       cancelled = true;
-      if (timer) clearTimeout(timer);
+      if (pollTimer.current) clearTimeout(pollTimer.current);
     };
   }, []);
+
+  // 1) Find the API (wait while it trains), else fall back to labelled demo data.
+  useEffect(() => startPolling(false), [startPolling]);
 
   // 2) Load the selected day.
   useEffect(() => {
@@ -120,7 +156,63 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => setDayLoading(false));
     return () => ac.abort();
-  }, [date, source]);
+  }, [date, source, reloadSeq]);
+
+  const retrainModels = useCallback(async () => {
+    setUploadError(null);
+    setSource("loading-models");
+    setProgress(0.02);
+    setStatusMessage("Retraining models from scratch...");
+    try {
+      await api.retrain();
+      startPolling(false);
+    } catch (e: unknown) {
+      setUploadError((e as Error).message);
+    }
+  }, [startPolling]);
+
+  const switchToSynthetic = useCallback(async () => {
+    setDataMode("synthetic");
+    setUploadError(null);
+    setUploadedFileName(null);
+    try {
+      const res = await api.useSynthetic();
+      if (res.started) {
+        setSource("loading-models");
+        setProgress(0.02);
+        setStatusMessage("Loading synthetic Bengaluru campus...");
+      }
+      startPolling(true);
+    } catch (e: unknown) {
+      setUploadError((e as Error).message);
+    }
+  }, [startPolling]);
+
+  const uploadCsv = useCallback(
+    async (file: File) => {
+      setUploadError(null);
+      setDataMode("upload");
+      setUploadedFileName(file.name);
+      try {
+        await api.uploadCsv(file);
+        setSource("loading-models");
+        setProgress(0.02);
+        setStatusMessage(`Training on ${file.name}...`);
+        startPolling(true);
+      } catch (e: unknown) {
+        setUploadError((e as Error).message);
+      }
+    },
+    [startPolling],
+  );
+
+  const setCostDeficit = useCallback((v: number) => {
+    setCostDeficitState(Math.min(100, Math.max(1, Number(v.toFixed(2)))));
+  }, []);
+
+  const setCostSurplus = useCallback((v: number) => {
+    setCostSurplusState(Math.min(100, Math.max(0.5, Number(v.toFixed(2)))));
+  }, []);
 
   const setGlass = useCallback((patch: Partial<GlassSettings>) => setGlassState((g) => ({ ...g, ...patch })), []);
   const setDate = useCallback((d: string) => setDateState(d), []);
@@ -129,6 +221,20 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     () => ({
       source,
       statusMessage,
+      progress,
+      dataMode,
+      setDataMode,
+      uploadError,
+      uploadedFileName,
+      retrainModels,
+      switchToSynthetic,
+      uploadCsv,
+      costDeficit,
+      setCostDeficit,
+      costSurplus,
+      setCostSurplus,
+      showActual,
+      setShowActual,
       meta,
       date,
       setDate,
@@ -140,7 +246,30 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       webglReady,
       setWebglReady,
     }),
-    [source, statusMessage, meta, date, setDate, day, dayLoading, glass, setGlass, webglReady],
+    [
+      source,
+      statusMessage,
+      progress,
+      dataMode,
+      uploadError,
+      uploadedFileName,
+      retrainModels,
+      switchToSynthetic,
+      uploadCsv,
+      costDeficit,
+      setCostDeficit,
+      costSurplus,
+      setCostSurplus,
+      showActual,
+      meta,
+      date,
+      setDate,
+      day,
+      dayLoading,
+      glass,
+      setGlass,
+      webglReady,
+    ],
   );
 
   return <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>;

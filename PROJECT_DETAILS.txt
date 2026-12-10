@@ -1,0 +1,295 @@
+================================================================================
+SOLARBALANCE-X (v2) — COMPLETE PROJECT DOCUMENTATION & TECH STACK
+================================================================================
+
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+SolarBalance-X is a balance-aware, uncertainty-calibrated, and explainable
+day-ahead forecasting and simulation system for rooftop solar generation (PV)
+versus campus electricity demand.
+
+Rather than forecasting solar and demand independently and subtracting point
+forecasts or intervals naively, SolarBalance-X models the joint error
+dependence between PV and demand forecast errors using out-of-fold Probability
+Integral Transforms (PIT), a regime-conditional Gaussian copula, and AR(1)
+temporal error persistence. From these, it generates coupled Monte Carlo
+scenarios of the hourly energy balance (Balance = PV - Demand) to quantify
+P(deficit), 50%/90% uncertainty bands, evening-ramp risk, SHAP-based balance
+attribution, cost-optimal grid commitments, and interactive what-if simulations.
+
+The project ships with:
+  - A Python ML + Analytics engine and FastAPI JSON server (SolarBalanceX/)
+  - A Next.js "Liquid Glass" interactive web dashboard (frontend/)
+  - An alternative Streamlit scientific dashboard (SolarBalanceX/app.py)
+  - A terminal evaluation report generator (SolarBalanceX/report.py)
+
+
+2. COMPLETE TECH STACK
+--------------------------------------------------------------------------------
+2.1 Backend & Machine Learning (Python 3.14)
+  - Language Runtime     : Python 3.14 (SolarBalanceX/.venv)
+  - Web / JSON API       : FastAPI (>=0.110; installed 0.166.0) + Pydantic (2.14.4)
+  - ASGI Server          : Uvicorn (>=0.29; installed 0.56.0)
+  - Multipart Uploads    : python-multipart (0.0.34) for CSV upload endpoint
+  - Gradient Boosting    : LightGBM (>=4.0; installed 4.7.0, requires libomp)
+                           Used for quantile regression (objective="quantile")
+                           and exact TreeSHAP attribution (pred_contrib=True)
+  - Statistical Modeling : SciPy (>=1.10; installed 1.18.1) - norm.ppf / norm.cdf,
+                           Spearman rank correlation
+  - Clustering           : scikit-learn (>=1.3; installed 1.10.0) - KMeans (k=4)
+  - Numerical Computing  : NumPy (>=1.24; installed 2.5.5)
+  - Tabular Data         : Pandas (>=2.0; installed 3.1.2)
+  - Caching / Artifacts  : Joblib (>=1.3; installed 1.6.0) - compressed (.joblib)
+                           model & scenario artifact caching
+  - HTTP Client          : Requests (>=2.31; installed 2.34.2) - optional LLM
+                           narrative calls (Anthropic / OpenAI)
+  - Alt. Dashboard UI    : Streamlit (>=1.50; installed 1.68.0) + Plotly (>=5.18;
+                           installed 7.2.0)
+
+2.2 Frontend (Next.js / TypeScript / WebGL)
+  - Framework            : Next.js ^16.5.1 (App Router, Turbopack, API rewrites)
+  - UI Library           : React ~19.3.1 & React DOM ~19.3.1
+  - Language             : TypeScript ^5.9.3 (strict mode, tsc --noEmit)
+  - Styling              : Tailwind CSS ^4.3.5 + @tailwindcss/postcss ^4.3.5
+  - Motion & Physics     : Framer Motion ^15.0.2 (springs, layoutId pills,
+                           AnimatePresence, scroll reveals)
+  - 3D / WebGL Shaders   : Three.js ^0.187.0, @react-three/fiber ^9.8.2,
+                           @react-three/drei ^10.7.9 (MeshTransmissionMaterial,
+                           Lightformer studio environment, custom CanvasTexture)
+  - Typography (Self-hosted via Fontsource):
+      * @fontsource-variable/syne (display headings)
+      * @fontsource-variable/plus-jakarta-sans (body text)
+      * @fontsource-variable/jetbrains-mono (telemetry labels & numbers)
+  - Node Runtime         : Node.js 20+ (verified on v26.0.0)
+
+
+3. REPOSITORY DIRECTORY STRUCTURE
+--------------------------------------------------------------------------------
+SolarBalanceX_v2/
+├── SolarBalanceX/                  # Python ML engine, FastAPI server & Streamlit app
+│   ├── api.py                      # FastAPI REST API wrapping src/pipeline.py
+│   ├── run_api.py                  # Convenience launcher for uvicorn (port 8000)
+│   ├── app.py                      # Alternative 6-tab Streamlit dashboard (port 8501)
+│   ├── run_app.py                  # Convenience launcher for Streamlit
+│   ├── report.py                   # CLI script printing all evaluation tables
+│   ├── requirements.txt            # Python package dependencies
+│   ├── artifacts/                  # Cached trained pipeline (.joblib, auto-created)
+│   ├── tests/
+│   │   └── test_smoke.py           # Smoke tests (data, battery dispatch, validator)
+│   └── src/
+│       ├── config.py               # Site coordinates, capacities, dates, hyperparameters
+│       ├── data.py                 # Synthetic Bengaluru campus generator & CSV loader
+│       ├── forecasting.py          # Quantile LightGBM, spread calibration, copula, MC
+│       ├── pipeline.py             # End-to-end train/cache/evaluation orchestration
+│       ├── metrics.py              # MAE, RMSE, MASE, Pinball, CRPS, DM test, Newsvendor
+│       ├── coverage.py             # Hourly vs aggregate coverage, gap index, evening ramp
+│       ├── explain.py              # Balance TreeSHAP attribution, fidelity & stability
+│       ├── regimes.py              # KMeans clustering of 24h balance shapes (4 regimes)
+│       ├── recommend.py            # Rule-based JSON plan, narrative & number validator
+│       └── whatif.py               # Battery dispatch, load shift, weather shock reforecast
+│
+└── frontend/                       # Next.js Liquid Glass frontend
+    ├── next.config.ts              # Proxies /api/* -> SBX_API_URL (default :8000)
+    ├── package.json                # Dependencies & scripts (dev, build, start, typecheck)
+    ├── tsconfig.json               # TypeScript compiler configuration
+    ├── postcss.config.mjs          # Tailwind v4 PostCSS plugin
+    ├── app/
+    │   ├── layout.tsx              # Fontsource variable fonts, metadata, dark viewport
+    │   ├── page.tsx                # Main page composition (Sidebar, Navbar, Sections)
+    │   ├── globals.css             # Obsidian/Chrome/Laser theme, glass & range CSS
+    │   └── icon.svg                # App icon
+    ├── lib/
+    │   ├── api.ts                  # Typed REST client + deterministic demo fallback
+    │   ├── store.tsx               # React Context (status polling, CSV, costs, glass)
+    │   ├── hooks.ts                # useSpecularGlint, useDebounced, useWhatIf, fmt
+    │   └── chart.ts                # SVG Catmull-Rom smooth paths, bandPath, niceMax
+    └── components/
+        ├── Sidebar.tsx             # Left control panel (data, CSV, retrain, costs, date)
+        ├── Navbar.tsx              # Floating pill dock with magnetic crimson indicator
+        ├── Hero.tsx                # Overview section + WebGL headline anchor & specs
+        ├── TelemetryGrid.tsx       # 6-card telemetry grid (oscilloscope, battery, KPIs...)
+        ├── ForecastSection.tsx     # Day-ahead fan chart, PV vs demand, briefing, plan
+        ├── WhatIfLab.tsx           # 8-slider interactive what-if simulator (day / 7-day)
+        ├── ModelsSection.tsx       # Accuracy, balance uncertainty, and value tables
+        ├── GlassCard.tsx           # Liquid glass surface with cursor specular glint
+        ├── ChromeButton.tsx        # Magnetic liquid-fill CTA button
+        ├── ChromeSlider.tsx        # Chrome/crimson range slider
+        ├── GlassDatePicker.tsx     # 2026 forecast-window calendar picker
+        ├── LiquidCanvas.tsx        # Three.js WebGL backdrop, headline, glass blobs
+        ├── LiquidCanvasMount.tsx   # Client-only dynamic mount for LiquidCanvas
+        ├── LiquidFilters.tsx       # SVG feTurbulence displacement filter for glass rims
+        ├── GrainOverlay.tsx        # Inline SVG film-grain overlay
+        ├── LensCursor.tsx          # (Unused/legacy optional cursor component)
+        └── cards/
+            ├── Oscilloscope.tsx    # Live phosphor sweep trace over 24h balance
+            ├── RotaryKnob.tsx      # Spring-loaded chrome battery capacity knob
+            ├── DeficitBars.tsx     # 24-hour P(deficit) bar chart + 70% threshold
+            └── RefractionControl.tsx # Live WebGL IOR, dispersion, thickness, light controls
+
+
+4. CONFIGURATION & DEFAULT DATASET (src/config.py & src/data.py)
+--------------------------------------------------------------------------------
+4.1 Site & Simulation Window
+  - Location         : Bengaluru campus (12.97 N, 77.59 E, UTC+5.5)
+  - Installed PV     : 1,400 kWp rooftop solar
+  - Base Load        : 260 kW always-on load (servers, hostels, street lights)
+  - Simulation Span  : 2023-01-01 to 2026-12-31 23:00 (4 years hourly)
+  - Chronological Split:
+      * Training     : 2023-01-01 to 2025-12-31 (with 2023-01-08 start after lags)
+      * Test Holdout : All of 2026 (2026-01-01 to 2026-12-31)
+      * User CSV     : Chronological 75% train / 25% test split
+
+4.2 Synthetic Physics & Forecast Errors
+  - Clear-sky GHI computed via Haurwitz solar geometry at mid-hour.
+  - Cloud attenuation via Kasten-Czeplak formula:
+      ghi = ghi_clear * (1 - 0.75 * cloud^3.4)
+  - Cell temperature & PV output:
+      t_cell = temp + 0.03 * ghi
+      pv = capacity_kw * (ghi / 1000) * 0.86 * (1 - 0.004 * (t_cell - 25))
+  - Demand models weekday/weekend/semester-break/festival occupancy,
+    temperature-driven cooling load, and cloud-driven lighting load.
+  - Physically linked NWP forecast errors: unexpected cloud cover makes actual
+    weather cooler & cloudier simultaneously, inducing natural correlation
+    between PV and demand forecast errors.
+
+4.3 Day-Ahead Feature Vector (17 Features, >=24h Lags Only)
+  - Time & Calendar  : hour, hour_sin, hour_cos, dow, is_weekend, is_holiday,
+                       doy_sin, doy_cos
+  - Weather Forecast : ghi_clear, ghi_fc, cloud_fc, temp_fc, humidity_fc, rain_fc
+  - Historical Lags  : pv_lag24, demand_lag24, demand_lag168
+
+4.4 User CSV Schema (Upload my CSV)
+  - Required columns : timestamp, pv_kw, demand_kw, temp, cloud (0-1 or %)
+  - Optional columns : humidity, rain, is_holiday, temp_fc, cloud_fc,
+                       humidity_fc, rain_fc (falls back to actuals if omitted)
+  - Minimum length   : 1,440 hourly rows (60 days)
+
+
+5. MODELING, UNCERTAINTY & EXPLAINABILITY PIPELINE
+--------------------------------------------------------------------------------
+5.1 Quantile Forecasting & Spread Recalibration (src/forecasting.py)
+  - Quantile Levels  : [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
+  - LightGBM Params  : n_estimators=250, learning_rate=0.05, num_leaves=31,
+                       min_child_samples=20, subsample=0.9, colsample_bytree=0.9
+  - Out-of-Fold (OOF): 5 contiguous time folds (N_FOLDS_OOF = 5) on training data
+  - Spread Calibration: Scalar stretch k around median so the 5%-95% interval
+    matches 90% empirical coverage on OOF data (daylight hours for PV).
+  - Non-crossing enforced via row-wise sorting; PV forced to 0 when
+    ghi_clear < 20.0 W/m^2.
+
+5.2 Gaussian Copula & AR(1) Error Persistence
+  - OOF observations are transformed via empirical piecewise-linear CDF (PIT)
+    into standard normal scores (z_pv, z_d).
+  - Conditional correlation rho(daypart, cloud_regime) is estimated across
+    3 dayparts (morning <=10h, midday <=14h, afternoon) x 3 cloud regimes
+    (clear <0.35, partly cloudy <0.65, overcast), shrunk toward global_rho
+    with shrinkage weight 60.0.
+  - Temporal autocorrelation phi_pv and phi_d (AR(1)) capture hour-to-hour
+    error persistence.
+  - Monte Carlo Simulation: N_SCENARIOS = 300 correlated scenarios per hour
+    (plus an independent baseline with rho = 0 for comparison).
+
+5.3 Evaluation & Decision Value (src/metrics.py, src/coverage.py)
+  - Classic Metrics  : MAE, RMSE, MASE (vs 24h seasonal naive), Pinball loss,
+                       90% interval coverage & average width, CRPS (energy form).
+  - Balance Sign     : Deficit F1, Surplus F1, miss rate, false alarm rate,
+                       sign accuracy, Brier score.
+  - Value-Oriented Planning (Newsvendor Critical Ratio):
+      tau = cost_deficit / (cost_deficit + cost_surplus)
+      Default costs: cost_deficit = 12.0 Rs/kWh, cost_surplus = 4.0 Rs/kWh
+      (tau = 0.75; alert threshold = 1 - tau = 0.25).
+  - Statistical Tests: Diebold-Mariano (DM) tests with Newey-West HAC variance
+                       (lag=24) comparing coupled vs independent CRPS and
+                       coupled vs point planning cost.
+  - Coverage KPIs    : Hourly coverage vs aggregate coverage (gap index),
+                       self-consumption utilisation, 3-hour evening net-demand
+                       ramp distribution & 90th-percentile alert threshold.
+
+5.4 Explainability & Regime Discovery (src/explain.py, src/regimes.py)
+  - Balance TreeSHAP : Exact LightGBM pred_contrib=True values grouped into
+                       readable domains (Cloud cover, Sun position, Temperature,
+                       Time of day, Weekday/weekend, Holiday, Season, Lags).
+                       contribution_to_balance = SHAP_pv - SHAP_demand.
+  - Verification     : Deletion fidelity test (top-k SHAP vs k random features)
+                       and multi-seed Spearman rank stability test.
+  - Regimes          : KMeans (k=4) on 24h daily balance profiles, auto-labeled
+                       as Surplus-heavy, Deficit (cloudy/monsoon), Duck-curve,
+                       and Near-balanced days.
+
+5.5 Grounded Recommendations & Validator (src/recommend.py)
+  - Converts probabilistic windows (P >= 70%), ramp alerts, and top SHAP drivers
+    into a structured JSON action plan.
+  - Renders a plain-language briefing via deterministic template (default) or
+    optional Anthropic / OpenAI API (ANTHROPIC_API_KEY / OPENAI_API_KEY).
+  - Numeric Hallucination Guard (validate_numbers): Extracts every number from
+    the generated narrative and verifies it exists in the plan JSON (within
+    tolerance 0.51, allowing clock hours 0-24). Rejects ungrounded LLM output.
+
+5.6 What-If Simulation & Battery Dispatch (src/whatif.py)
+  - Supports PV scaling (0.25x - 3.0x), demand growth (-20% to +50%), greedy
+    battery storage dispatch (0 - 4000 kWh, 0 - 2000 kW, 70% - 98% round-trip
+    efficiency), flexible load shifting (0% - 30% from deficit to surplus
+    hours), and weather shocks (d_temp -5 to +5 C, d_cloud -0.5 to +0.5) which
+    re-run the trained probabilistic LightGBM + copula models.
+
+
+6. FASTAPI REST API REFERENCE (SolarBalanceX/api.py)
+--------------------------------------------------------------------------------
+Default address: http://127.0.0.1:8000 (proxied by Next.js at /api/*)
+
+  - GET  /api/status
+      Returns {ready, message, progress, error, source}.
+  - GET  /api/meta
+      Returns forecast date bounds, PV capacity, train period, train time,
+      scenarios/hour, learned regime names, and site metadata.
+  - GET  /api/day?date=YYYY-MM-DD&battery_kwh=0
+      Returns 24 hourly rows (balance quantiles 05/25/50/75/95, P(deficit),
+      PV/demand bands, actuals, weather, top 4 SHAP drivers), KPI bands,
+      regime, evening ramp alert, JSON action plan, and validated briefing.
+  - POST /api/whatif
+      Body: {date, horizon ("day"|"week"), pv_mult, growth_pct, battery_kwh,
+      battery_kw, efficiency, flex_pct, d_temp, d_cloud}.
+      Returns scenario KPI bands vs baseline and hourly/weekly series.
+  - GET  /api/evaluation?cost_deficit=12&cost_surplus=4
+      Returns accuracy, balance_uncertainty, value (planning cost), dm_crps,
+      and dm_cost tables evaluated at the requested cost ratio.
+  - POST /api/retrain
+      Forces retraining (force=True) of the active dataset in background.
+  - POST /api/source/synthetic
+      Switches active dataset back to the synthetic Bengaluru campus.
+  - POST /api/upload
+      Accepts multipart CSV upload, validates schema & min 60 days, and
+      trains/caches pipeline models in background.
+
+
+7. SETUP, COMMANDS & TESTING
+--------------------------------------------------------------------------------
+7.1 Backend Setup & Run (macOS / Linux)
+  cd SolarBalanceX
+  python3 -m venv .venv
+  source .venv/bin/activate
+  pip install -r requirements.txt
+  # Note on macOS ARM64: LightGBM requires OpenMP -> brew install libomp
+
+  # Start FastAPI server (port 8000):
+  python run_api.py          # or: uvicorn api:app --port 8000
+
+  # Or launch Streamlit dashboard (port 8501):
+  python run_app.py          # or: streamlit run app.py
+
+  # Or print all evaluation tables to terminal:
+  python report.py
+
+7.2 Frontend Setup & Run (Node.js 20+)
+  cd frontend
+  npm install
+  npm run dev                # http://localhost:3000 (proxies /api/* -> :8000)
+
+  # Type-check & Production Build:
+  npm run typecheck
+  npm run build && npm start
+
+7.3 Smoke Tests
+  cd SolarBalanceX
+  .venv/bin/python -m pytest -q    # or call functions in tests/test_smoke.py
+================================================================================

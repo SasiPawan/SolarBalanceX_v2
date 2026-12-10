@@ -38,10 +38,10 @@ export function Navbar() {
     source === "live" ? "bg-emerald-400" : source === "demo" ? "bg-amber-400" : "bg-laser animate-pulse";
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-3">
+    <header className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-3 lg:left-[304px]">
       <nav
         aria-label="Primary"
-        className="glass pointer-events-auto flex max-w-full items-center gap-1 rounded-full p-1.5 pl-3 sm:pl-4"
+        className="glass pointer-events-auto flex max-w-full items-center gap-1 rounded-full !bg-[#08080c]/88 p-1.5 pl-3 shadow-[0_18px_40px_-14px_rgba(0,0,0,0.95)] sm:pl-4"
         onPointerLeave={() => {
           setHovered(null);
           pullX.set(0);
@@ -75,7 +75,7 @@ export function Navbar() {
                     <motion.span
                       layoutId="dock-pill"
                       style={{ x }}
-                      transition={{ type: "spring", stiffness: 420, damping: 32, mass: 0.6 }}
+                      transition={{ type: "spring", stiffness: 380, damping: 32, mass: 0.5 }}
                       className="absolute inset-0 -z-10 rounded-full bg-gradient-to-b from-laser-spec/90 via-laser to-laser-deep shadow-[0_0_18px_rgba(255,10,60,0.55),inset_0_1px_1px_rgba(255,255,255,0.5)]"
                     />
                   )}

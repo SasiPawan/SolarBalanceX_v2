@@ -14,10 +14,10 @@ import { useDashboard } from "@/lib/store";
 export function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 28 }}
+      initial={{ opacity: 0, y: 18 }}
       whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-60px" }}
-      transition={{ duration: 0.8, delay, ease: [0.2, 0.8, 0.2, 1] }}
+      viewport={{ once: true, amount: 0.08 }}
+      transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }}
       className={className}
     >
       {children}
@@ -42,9 +42,11 @@ function BatteryCard({ date }: { date: string }) {
   const cov = data?.kpis.coverage_pct;
   const grid = data?.kpis.grid_import_kwh;
   return (
-    <div className="flex h-full flex-col items-center justify-between gap-5">
-      <RotaryKnob value={kwh} min={0} max={4000} step={100} onChange={setKwh} label="Battery capacity" unit="kWh" />
-      <div className="grid w-full grid-cols-2 gap-3">
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-between gap-6">
+      <div className="my-auto py-2">
+        <RotaryKnob value={kwh} min={0} max={4000} step={100} onChange={setKwh} label="Battery capacity" unit="kWh" />
+      </div>
+      <div className="grid w-full shrink-0 grid-cols-2 gap-3">
         <div className="rounded-2xl border border-white/10 bg-black/30 p-3">
           <div className="mono-label">Solar coverage</div>
           <div className={`mt-1 font-display text-xl tabular-nums ${loading ? "opacity-50" : ""}`}>
@@ -68,7 +70,7 @@ function BatteryCard({ date }: { date: string }) {
 function KpiStack({ day }: { day: DayData }) {
   const k = day.kpis;
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div>
         <div className="font-display text-5xl font-semibold tabular-nums chrome-text">{fmt.pct(k.hourly_coverage.p50)}</div>
         <div className="mono-label mt-1">
@@ -121,12 +123,13 @@ function DriverBars({ row, title }: { row?: HourRow; title: string }) {
             <span className="relative h-2 rounded-full bg-white/5">
               <span className="absolute left-1/2 top-[-3px] h-[14px] w-px bg-white/20" />
               <motion.span
-                initial={{ width: 0 }}
-                animate={{ width: `${(Math.abs(d.kw) / max) * 50}%` }}
-                transition={{ type: "spring", stiffness: 120, damping: 20 }}
-                className="absolute top-0 h-2 rounded-full"
+                initial={{ scaleX: 0 }}
+                animate={{ scaleX: Math.abs(d.kw) / max }}
+                transition={{ type: "spring", stiffness: 160, damping: 22 }}
+                className="absolute top-0 h-2 w-1/2 rounded-full will-change-transform"
                 style={{
                   [d.kw >= 0 ? "left" : "right"]: "50%",
+                  transformOrigin: d.kw >= 0 ? "left" : "right",
                   background: d.kw >= 0 ? "linear-gradient(90deg,#6b717c,#e2e4e9)" : "linear-gradient(270deg,#99001f,#ff0a3c)",
                 }}
               />
@@ -145,7 +148,7 @@ export function TelemetryGrid() {
   const { day, date } = useDashboard();
   const hours = day?.hours ?? [];
   return (
-    <section id="telemetry" className="relative px-5 py-24 sm:px-10">
+    <section id="telemetry" className="relative scroll-mt-16 px-5 py-24 sm:px-10">
       <Reveal className="mb-10 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="mono-label">01 · Telemetry</div>
@@ -201,7 +204,7 @@ export function TelemetryGrid() {
           </GlassCard>
         </Reveal>
 
-        <Reveal className="lg:col-span-2" delay={0.12}>
+        <Reveal className="md:col-span-2 lg:col-span-2" delay={0.12}>
           <GlassCard className="h-full p-6">
             <CardHeader kicker="OPTICS · WebGL" title="Refraction lab" />
             <RefractionControl />

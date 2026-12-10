@@ -61,7 +61,7 @@ export function WhatIfLab() {
   const { data, loading, error } = useWhatIf(date ? { ...k, date } : null, source === "live" ? "live" : source === "demo" ? "demo" : "off", 350);
 
   return (
-    <section id="lab" className="relative px-5 py-24 sm:px-10">
+    <section id="lab" className="relative scroll-mt-16 px-5 py-24 sm:px-10">
       <Reveal className="mb-10">
         <div className="mono-label">03 · What-if lab</div>
         <h2 className="mt-2 font-display text-4xl font-bold tracking-tight chrome-text sm:text-6xl">Bend the scenario.</h2>
@@ -73,11 +73,11 @@ export function WhatIfLab() {
         <Reveal className="lg:col-span-2">
           <GlassCard className="h-full p-6">
             <CardHeader kicker="Inputs" title="Scenario"
-              right={<button type="button" onClick={() => setK(DEFAULTS)} className="mono-label rounded-full border border-white/10 px-3 py-1.5 hover:text-chrome">Reset</button>} />
+              right={<button type="button" onClick={() => setK(DEFAULTS)} className="mono-label cursor-pointer rounded-full border border-white/10 px-3 py-1.5 transition-colors hover:text-chrome">Reset</button>} />
             <div className="mb-5 grid grid-cols-2 gap-1 rounded-full border border-white/10 bg-black/30 p-1">
               {(["day", "week"] as const).map((hz) => (
                 <button key={hz} type="button" onClick={() => set("horizon")(hz)}
-                  className={`relative rounded-full py-1.5 font-mono text-[0.65rem] uppercase tracking-widest ${k.horizon === hz ? "text-white" : "text-chrome-muted"}`}>
+                  className={`relative cursor-pointer rounded-full py-1.5 font-mono text-[0.65rem] uppercase tracking-widest transition-colors ${k.horizon === hz ? "text-white" : "text-chrome-muted"}`}>
                   {k.horizon === hz && <motion.span layoutId="hz-pill" className="absolute inset-0 rounded-full bg-gradient-to-b from-laser to-laser-deep" transition={{ type: "spring", stiffness: 400, damping: 30 }} />}
                   <span className="relative">{hz === "day" ? "Selected day" : "Next 7 days"}</span>
                 </button>

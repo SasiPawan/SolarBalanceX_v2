@@ -54,11 +54,6 @@ function makeGridTexture() {
     g.lineTo(c.width, y);
     g.stroke();
   }
-  // crimson telemetry ticks
-  g.fillStyle = "rgba(255,10,60,0.55)";
-  for (let x = step * 4; x < c.width; x += step * 4) {
-    for (let y = step * 4; y < c.height; y += step * 4) g.fillRect(x - 2, y - 2, 4, 4);
-  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -178,7 +173,7 @@ type BlobSpec = {
 function Blob({ spec, glass, reduced }: { spec: BlobSpec; glass: GlassSettings; reduced: boolean }) {
   const mesh = useRef<THREE.Mesh>(null);
   const { geometry, origin } = useMemo(() => {
-    let geo: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 24);
+    let geo: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 16);
     geo.deleteAttribute("normal");
     geo.deleteAttribute("uv");
     geo = mergeVertices(geo);
@@ -189,9 +184,10 @@ function Blob({ spec, glass, reduced }: { spec: BlobSpec; glass: GlassSettings; 
 
   const { size } = useThree();
 
-  useFrame((state, dt) => {
+  useFrame((state, rawDt) => {
     const m = mesh.current;
     if (!m) return;
+    const dt = Math.min(rawDt, 0.05);
     const t = state.clock.elapsedTime * spec.speed * (reduced ? 0.15 : 1) + spec.seed;
     const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
     const a = pos.array as Float32Array;
@@ -233,33 +229,35 @@ function Blob({ spec, glass, reduced }: { spec: BlobSpec; glass: GlassSettings; 
           transmissionSampler
           transmission={1}
           ior={glass.ior}
-          // thickness is specified for a unit-thickness slab; scale it to this blob's size so 2.5 reads as
-          // thick glass instead of turning the whole blob into a black lens.
-          thickness={glass.thickness * spec.radius * 0.3}
+          // Keep effective optical thickness & distortion light so the grid and headline behind
+          // each bubble remain crisp and legible while preserving colorful glass rims and refraction.
+          thickness={glass.thickness * spec.radius * 0.14}
           chromaticAberration={glass.dispersion}
-          roughness={0.05}
-          anisotropicBlur={0.1}
-          distortion={0.25}
-          distortionScale={0.4}
-          temporalDistortion={0.08}
+          roughness={0.01}
+          anisotropicBlur={0}
+          distortion={0.07}
+          distortionScale={0.25}
+          temporalDistortion={0.05}
           color={spec.color}
           attenuationColor={spec.attenuation}
           attenuationDistance={spec.dist}
           clearcoat={1}
-          clearcoatRoughness={0.08}
-          envMapIntensity={1.2}
+          clearcoatRoughness={0.04}
+          envMapIntensity={0.85}
           samples={6}
         />
       ) : (
         <meshPhysicalMaterial
-          color="#0b0b0f"
-          metalness={0.9}
-          roughness={0.12}
+          color="#101018"
+          metalness={0.15}
+          roughness={0.08}
+          transparent
+          opacity={0.45}
           clearcoat={1}
           clearcoatRoughness={0.05}
-          envMapIntensity={1.4}
-          sheen={0.6}
-          sheenColor="#ff0a3c"
+          envMapIntensity={1.2}
+          sheen={0.8}
+          sheenColor={spec.attenuation}
         />
       )}
     </mesh>
@@ -267,9 +265,9 @@ function Blob({ spec, glass, reduced }: { spec: BlobSpec; glass: GlassSettings; 
 }
 
 const BLOBS: BlobSpec[] = [
-  { base: [1.45, 0.45, 0.6], radius: 0.82, color: "#ffe3e8", attenuation: "#ff0a3c", dist: 3.2, seed: 0, speed: 0.55 },
-  { base: [-1.75, -0.75, 0.3], radius: 0.6, color: "#eceef3", attenuation: "#3a3a48", dist: 3.6, seed: 3.1, speed: 0.45 },
-  { base: [0.25, -1.45, 1.2], radius: 0.32, color: "#fff0f3", attenuation: "#99001f", dist: 2.2, seed: 7.7, speed: 0.7 },
+  { base: [1.45, 0.45, 0.6], radius: 0.82, color: "#ffd6df", attenuation: "#ff1e4d", dist: 8.5, seed: 0, speed: 0.55 },
+  { base: [-1.75, -0.75, 0.3], radius: 0.6, color: "#f2f5fb", attenuation: "#9ea8bd", dist: 10.0, seed: 3.1, speed: 0.45 },
+  { base: [0.25, -1.45, 1.2], radius: 0.32, color: "#ffe3ea", attenuation: "#ff0a3c", dist: 7.5, seed: 7.7, speed: 0.7 },
 ];
 
 // ------------------------------------------------------------------ studio lighting
@@ -316,7 +314,7 @@ export default function LiquidCanvas() {
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 z-0">
       <Canvas
-        dpr={[1, 2]}
+        dpr={[1, 1.5]}
         camera={{ position: [0, 0, CAMERA_Z], fov: FOV, near: 0.1, far: 50 }}
         gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
         onCreated={({ gl }) => {

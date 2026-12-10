@@ -38,7 +38,7 @@ export function Hero() {
       >
         <div
           className="chrome-text absolute inset-0 flex flex-col justify-center font-display font-extrabold leading-[0.86] tracking-tight transition-opacity duration-700"
-          style={{ fontSize: "clamp(3rem, 13.5vw, 15rem)", opacity: webglReady ? 0 : 1 }}
+          style={{ fontSize: "clamp(2.8rem, 9.5vw, 13rem)", opacity: webglReady ? 0 : 1 }}
         >
           <span>SOLAR</span>
           <span>BALANCE·X</span>

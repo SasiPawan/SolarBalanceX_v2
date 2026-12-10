@@ -67,7 +67,13 @@ export type Evaluation = {
   value: Record<string, string | number | null>[];
 };
 
-export type Status = { ready: boolean; message: string; progress: number; error: string | null };
+export type Status = {
+  ready: boolean;
+  message: string;
+  progress: number;
+  error: string | null;
+  source?: "synthetic" | "upload";
+};
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const r = await fetch(path, { signal, cache: "no-store" });
@@ -80,7 +86,34 @@ export const api = {
   meta: (s?: AbortSignal) => get<Meta>("/api/meta", s),
   day: (date: string, batteryKwh = 0, s?: AbortSignal) =>
     get<DayData>(`/api/day?date=${encodeURIComponent(date)}&battery_kwh=${batteryKwh}`, s),
-  evaluation: (s?: AbortSignal) => get<Evaluation>("/api/evaluation", s),
+  evaluation: (costDeficit = 12, costSurplus = 4, s?: AbortSignal) =>
+    get<Evaluation>(`/api/evaluation?cost_deficit=${costDeficit}&cost_surplus=${costSurplus}`, s),
+  retrain: async () => {
+    const r = await fetch("/api/retrain", { method: "POST" });
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    return (await r.json()) as { started: boolean; message?: string };
+  },
+  useSynthetic: async () => {
+    const r = await fetch("/api/source/synthetic", { method: "POST" });
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    return (await r.json()) as { started: boolean; source: string };
+  },
+  uploadCsv: async (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    const r = await fetch("/api/upload", { method: "POST", body: form });
+    if (!r.ok) {
+      let msg = `${r.status}`;
+      try {
+        const j = await r.json();
+        msg = j.detail ?? msg;
+      } catch {
+        msg = await r.text();
+      }
+      throw new Error(msg);
+    }
+    return (await r.json()) as { started: boolean; source: string; rows: number };
+  },
   whatif: async (p: WhatIfParams, signal?: AbortSignal): Promise<WhatIfResult> => {
     const r = await fetch("/api/whatif", {
       method: "POST",

@@ -7,12 +7,13 @@ front-ends show identical numbers. Models are trained once and cached in artifac
 """
 from __future__ import annotations
 
+import io
 import threading
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -22,7 +23,7 @@ from src import pipeline as P
 from src import recommend as REC
 from src import regimes as RG
 from src import whatif as WI
-from src.data import FEATURES, generate_synthetic
+from src.data import FEATURES, generate_synthetic, load_user_csv
 
 app = FastAPI(title="SolarBalance-X API", version="1.0.0")
 app.add_middleware(
@@ -33,20 +34,47 @@ app.add_middleware(
 )
 
 # ------------------------------------------------------------------ model state
-_state: dict[str, Any] = {"res": None, "eval": None, "error": None, "message": "Starting...", "progress": 0.0}
+_state: dict[str, Any] = {
+    "res": None,
+    "eval": None,
+    "eval_costs": None,
+    "source": "synthetic",
+    "df": None,
+    "error": None,
+    "message": "Starting...",
+    "progress": 0.0,
+    "training": False,
+}
 _lock = threading.Lock()
 
 
-def _load() -> None:
+def _load(df: pd.DataFrame | None = None, force: bool = False, source: str = "synthetic") -> None:
     def progress(msg: str, frac: float) -> None:
         _state["message"], _state["progress"] = msg, float(frac)
 
+    with _lock:
+        if _state["training"]:
+            return
+        _state["training"] = True
+        _state["error"] = None
+        _state["res"] = None
+        _state["eval"] = None
+        _state["eval_costs"] = None
+        _state["progress"] = 0.02
+        _state["message"] = "Preparing data..."
+        _state["source"] = source
+
     try:
-        res = P.run(generate_synthetic(), progress=progress)
-        _state["res"] = res
+        data = df if df is not None else generate_synthetic()
+        _state["df"] = data
+        res_obj = P.run(data, force=force, progress=progress)
+        _state["res"] = res_obj
         _state["message"], _state["progress"] = "Ready", 1.0
     except Exception as exc:  # surfaced through /api/status
         _state["error"] = str(exc)
+    finally:
+        with _lock:
+            _state["training"] = False
 
 
 @app.on_event("startup")
@@ -117,7 +145,42 @@ def _ramp(r: dict, rows: np.ndarray) -> dict:
 @app.get("/api/status")
 def status() -> dict:
     return {"ready": _state["res"] is not None, "message": _state["message"],
-            "progress": _state["progress"], "error": _state["error"]}
+            "progress": _state["progress"], "error": _state["error"],
+            "source": _state["source"]}
+
+
+@app.post("/api/retrain")
+def retrain() -> dict:
+    if _state["training"]:
+        return {"started": False, "message": "Training already in progress"}
+    df = _state["df"] if _state["source"] == "upload" and _state["df"] is not None else None
+    threading.Thread(target=_load, kwargs={"df": df, "force": True, "source": _state["source"]}, daemon=True).start()
+    return {"started": True}
+
+
+@app.post("/api/source/synthetic")
+def use_synthetic() -> dict:
+    if _state["training"]:
+        raise HTTPException(409, "Training already in progress")
+    if _state["source"] == "synthetic" and _state["res"] is not None:
+        return {"started": False, "source": "synthetic"}
+    threading.Thread(target=_load, kwargs={"df": None, "force": False, "source": "synthetic"}, daemon=True).start()
+    return {"started": True, "source": "synthetic"}
+
+
+@app.post("/api/upload")
+async def upload_csv(file: UploadFile = File(...)) -> dict:
+    if _state["training"]:
+        raise HTTPException(409, "Training already in progress")
+    raw = await file.read()
+    try:
+        df = load_user_csv(io.BytesIO(raw))
+    except Exception as exc:
+        raise HTTPException(400, f"Invalid CSV: {exc}")
+    if len(df) < 24 * 60:
+        raise HTTPException(400, "CSV needs at least 60 days (1,440 hourly rows) of data")
+    threading.Thread(target=_load, kwargs={"df": df, "force": False, "source": "upload"}, daemon=True).start()
+    return {"started": True, "source": "upload", "rows": int(len(df))}
 
 
 @app.get("/api/meta")
@@ -235,12 +298,17 @@ def whatif(q: WhatIf) -> dict:
 
 
 @app.get("/api/evaluation")
-def evaluation() -> dict:
+def evaluation(
+    cost_deficit: float = Query(C.COST_DEFICIT, ge=1.0, le=100.0),
+    cost_surplus: float = Query(C.COST_SURPLUS, ge=0.5, le=100.0),
+) -> dict:
     r = res()
+    costs = (round(float(cost_deficit), 2), round(float(cost_surplus), 2))
     with _lock:
-        if _state["eval"] is None:
-            _state["eval"] = P.evaluation(r)
-    ev = _state["eval"]
+        if _state["eval"] is None or _state["eval_costs"] != costs:
+            _state["eval"] = P.evaluation(r, costs[0], costs[1])
+            _state["eval_costs"] = costs
+        ev = _state["eval"]
     return {
         "accuracy": _records(ev["accuracy"]),
         "balance_uncertainty": _records(ev["balance_uncertainty"]),

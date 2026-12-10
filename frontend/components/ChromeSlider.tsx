@@ -27,7 +27,7 @@ export function ChromeSlider({ label, value, min, max, step, onChange, format }:
       <input
         id={id}
         type="range"
-        className="chrome-range"
+        className="chrome-range cursor-pointer"
         min={min}
         max={max}
         step={step}

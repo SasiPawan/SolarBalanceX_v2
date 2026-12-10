@@ -17,10 +17,10 @@ export function DeficitBars({ hours }: { hours: HourRow[] }) {
           return (
             <div key={h.hour} className="group relative flex h-full flex-1 items-end" data-interactive>
               <motion.div
-                initial={{ height: 0 }}
-                animate={{ height: `${Math.max(2, p * 100)}%` }}
-                transition={{ type: "spring", stiffness: 140, damping: 18, delay: i * 0.015 }}
-                className="w-full rounded-t-[3px]"
+                initial={{ scaleY: 0 }}
+                animate={{ scaleY: Math.max(0.02, p) }}
+                transition={{ type: "spring", stiffness: 180, damping: 22, delay: i * 0.012 }}
+                className="h-full w-full origin-bottom rounded-t-[3px] will-change-transform"
                 style={{
                   background: hot
                     ? "linear-gradient(180deg, #ff4d6d, #ff0a3c 40%, #99001f)"

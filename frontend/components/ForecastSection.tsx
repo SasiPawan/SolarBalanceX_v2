@@ -147,10 +147,9 @@ function Actions({ day }: { day: DayData }) {
 }
 
 export function ForecastSection() {
-  const { meta, date, setDate, day, dayLoading } = useDashboard();
-  const [showActual, setShowActual] = useState(true);
+  const { meta, date, setDate, day, dayLoading, showActual, setShowActual } = useDashboard();
   return (
-    <section id="forecast" className="relative px-5 py-24 sm:px-10">
+    <section id="forecast" className="relative scroll-mt-16 px-5 py-24 sm:px-10">
       <Reveal className="relative z-20 mb-10 flex flex-wrap items-end justify-between gap-6">
         <div>
           <div className="mono-label">02 · Day-ahead forecast</div>
@@ -165,7 +164,7 @@ export function ForecastSection() {
         </div>
       </Reveal>
 
-      <div className={`grid grid-cols-1 gap-5 transition-opacity lg:grid-cols-6 ${dayLoading ? "opacity-60" : ""}`}>
+      <div className={`grid grid-cols-1 gap-5 transition-opacity duration-300 lg:grid-cols-6 ${dayLoading ? "opacity-60" : ""}`}>
         <Reveal className="lg:col-span-4">
           <GlassCard className="p-6">
             <CardHeader kicker="Balance = solar − demand (kW)" title="Uncertainty fan"
