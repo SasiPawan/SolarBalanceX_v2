@@ -24,6 +24,14 @@ export type HourRow = {
   actual: { pv: number | null; demand: number | null; balance: number | null };
   weather: { temp_fc: number; cloud_fc: number };
   drivers: { name: string; kw: number }[];
+  shap_base?: number;
+  shap?: Record<string, number>;
+};
+
+export type SizingMap = {
+  pv_mults: number[];
+  batt_sizes: number[];
+  grid: number[][];
 };
 
 export type PlanAction = { action: string; why: string; confidence: string };
@@ -31,7 +39,7 @@ export type PlanAction = { action: string; why: string; confidence: string };
 export type DayData = {
   date: string;
   regime: string;
-  ramp: { alert: boolean; probability_pct: number; median_ramp_kw: number; threshold_kw: number };
+  ramp: { alert: boolean; probability_pct: number; median_ramp_kw: number; threshold_kw: number; samples?: number[] };
   kpis: { hourly_coverage: Band; utilisation: Band; surplus_kwh: Band; deficit_kwh: Band };
   deficit_hours_p70: number;
   hours: HourRow[];
@@ -41,7 +49,7 @@ export type DayData = {
 
 export type WhatIfParams = {
   date: string;
-  horizon: "day" | "week";
+  horizon: "day" | "week" | "all";
   pv_mult: number;
   growth_pct: number;
   battery_kwh: number;
@@ -56,7 +64,7 @@ export type KpiDelta = { base: number; scenario: number; p5: number; p95: number
 
 export type WhatIfResult = {
   date: string;
-  horizon: "day" | "week";
+  horizon: "day" | "week" | "all";
   kpis: Record<"coverage_pct" | "utilisation_pct" | "grid_import_kwh" | "spilled_surplus_kwh" | "deficit_hours", KpiDelta>;
   series: { t: string; base: number; scenario: number; grid: number; soc: number }[];
 };
@@ -88,6 +96,8 @@ export const api = {
     get<DayData>(`/api/day?date=${encodeURIComponent(date)}&battery_kwh=${batteryKwh}`, s),
   evaluation: (costDeficit = 12, costSurplus = 4, s?: AbortSignal) =>
     get<Evaluation>(`/api/evaluation?cost_deficit=${costDeficit}&cost_surplus=${costSurplus}`, s),
+  sizing: (growthPct = 0, s?: AbortSignal) =>
+    get<SizingMap>(`/api/sizing?growth_pct=${growthPct}`, s),
   retrain: async () => {
     const r = await fetch("/api/retrain", { method: "POST" });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
@@ -176,6 +186,21 @@ export function demoDay(date: string): DayData {
         { name: "Time of day", kw: -120 * occ },
         { name: "Cloud cover", kw: -200 * sun * cloud },
       ],
+      shap_base: -165,
+      shap: {
+        "Cloud cover": Number((40 - 160 * sun * cloud).toFixed(1)),
+        "Forecast irradiance": Number((320 * sun * (1 - cloud) - 90).toFixed(1)),
+        "Sun position (clear-sky)": Number((220 * sun - 30).toFixed(1)),
+        "Last week's pattern": Number((65 * (1 - sun)).toFixed(1)),
+        "Yesterday's pattern": Number((45 * (1 - 0.6 * sun)).toFixed(1)),
+        "Weekday / weekend": 32,
+        "Time of day": Number((-40 * occ).toFixed(1)),
+        Temperature: Number((-28 * sun).toFixed(1)),
+        Humidity: Number((-15 * cloud).toFixed(1)),
+        "Holiday / semester break": 12,
+        Rain: Number((-25 * Math.max(0, cloud - 0.5)).toFixed(1)),
+        Season: 8,
+      },
     };
   });
   const surplus = hours.reduce((a, h) => a + Math.max(0, h.balance["50"]), 0);
@@ -185,7 +210,13 @@ export function demoDay(date: string): DayData {
   return {
     date,
     regime: cloud > 0.5 ? "Deficit day (cloudy / monsoon)" : "Duck-curve day (noon surplus, steep evening ramp)",
-    ramp: { alert: cloud < 0.45, probability_pct: Math.round(100 * (1 - cloud)), median_ramp_kw: 520, threshold_kw: 618 },
+    ramp: {
+      alert: cloud < 0.45,
+      probability_pct: Math.round(100 * (1 - cloud)),
+      median_ramp_kw: 520,
+      threshold_kw: 618,
+      samples: Array.from({ length: 300 }, () => Number((420 + (1 - cloud) * 180 + (r() - 0.5) * 260).toFixed(1))),
+    },
     kpis: {
       hourly_coverage: band(cov, 0.05),
       utilisation: band(0.88, 0.04),
@@ -229,4 +260,18 @@ export function demoWhatIf(p: WhatIfParams): WhatIfResult {
     },
     series,
   };
+}
+
+export function demoSizing(growthPct = 0): SizingMap {
+  const pv_mults = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
+  const batt_sizes = [0, 500, 1000, 2000, 3000, 4000];
+  const scale = 1 / (1 + growthPct / 100);
+  const grid = batt_sizes.map((b) =>
+    pv_mults.map((m) => {
+      const base = 27 + 26 * (1 - Math.exp(-1.1 * Math.max(0, m - 0.4) * scale));
+      const boost = (b / 4000) * 32 * Math.min(1, m / 1.8);
+      return Number(Math.min(95, base + boost).toFixed(1));
+    }),
+  );
+  return { pv_mults, batt_sizes, grid };
 }

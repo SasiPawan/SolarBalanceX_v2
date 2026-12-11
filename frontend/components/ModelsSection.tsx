@@ -49,7 +49,7 @@ export function ModelsSection() {
   return (
     <section id="models" className="relative scroll-mt-16 px-5 py-24 sm:px-10">
       <Reveal className="mb-10">
-        <div className="mono-label">04 · Model evaluation</div>
+        <div className="mono-label">05 · Model evaluation</div>
         <h2 className="mt-2 font-display text-4xl font-bold tracking-tight chrome-text sm:text-6xl">Measured, not claimed.</h2>
         <p className="mt-3 max-w-xl text-sm text-chrome-muted">
           {meta ? `Trained on ${meta.train_period[0]} → ${meta.train_period[1]}, tested on every hour of ${meta.first_day.slice(0, 4)}.` : ""}

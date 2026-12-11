@@ -146,6 +146,158 @@ function Actions({ day }: { day: DayData }) {
   );
 }
 
+function RampDistribution({ ramp }: { ramp: DayData["ramp"] }) {
+  const [open, setOpen] = useState(true);
+  const [hoverBin, setHoverBin] = useState<number | null>(null);
+  const samples = ramp.samples ?? [];
+
+  const hist = useMemo(() => {
+    if (!samples.length) return null;
+    const minS = Math.min(...samples, ramp.threshold_kw);
+    const maxS = Math.max(...samples, ramp.threshold_kw);
+    const pad = Math.max(20, (maxS - minS) * 0.05);
+    const lo = Math.floor((minS - pad) / 10) * 10;
+    const hi = Math.ceil((maxS + pad) / 10) * 10;
+    const nbins = 36;
+    const step = (hi - lo) / nbins;
+    const bins = Array.from({ length: nbins }, (_, i) => ({
+      x0: lo + i * step,
+      x1: lo + (i + 1) * step,
+      count: 0,
+    }));
+    for (const v of samples) {
+      const idx = Math.min(nbins - 1, Math.max(0, Math.floor((v - lo) / step)));
+      bins[idx].count++;
+    }
+    const maxCount = Math.max(1, ...bins.map((b) => b.count));
+    return { lo, hi, bins, maxCount };
+  }, [samples, ramp.threshold_kw]);
+
+  const w = 960;
+  const h = 240;
+  const p = { l: 48, r: 20, t: 24, b: 36 };
+
+  return (
+    <GlassCard className="p-6">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full cursor-pointer items-center justify-between gap-4 text-left"
+      >
+        <div>
+          <div className="mono-label">Evening ramp · 15:00–21:00 (3h max rise)</div>
+          <h3 className="mt-1 font-display text-lg font-semibold tracking-tight text-chrome">
+            Evening-ramp distribution for this day
+          </h3>
+        </div>
+        <div className="flex items-center gap-3">
+          <span
+            className={`rounded-full border px-3 py-1 font-mono text-[0.62rem] uppercase tracking-wider ${
+              ramp.alert
+                ? "border-laser/50 bg-laser/15 text-laser-spec"
+                : "border-white/15 bg-white/5 text-chrome-muted"
+            }`}
+          >
+            {ramp.alert ? `Alert · ${ramp.probability_pct}%` : `P(alert) ${ramp.probability_pct}%`} · Median {ramp.median_ramp_kw} kW
+          </span>
+          <span className="font-mono text-sm text-chrome-muted">{open ? "▾" : "▸"}</span>
+        </div>
+      </button>
+
+      {open && hist && (
+        <div className="relative mt-5">
+          {(() => {
+            const x = linear(hist.lo, hist.hi, p.l, w - p.r);
+            const y = linear(0, hist.maxCount, h - p.b, p.t);
+            const thrX = x(ramp.threshold_kw);
+            const ticks = 6;
+            const xTicks = Array.from({ length: ticks }, (_, i) => hist.lo + (i / (ticks - 1)) * (hist.hi - hist.lo));
+            const yTicks = [0, Math.round(hist.maxCount / 2), hist.maxCount];
+            const hb = hoverBin != null ? hist.bins[hoverBin] : null;
+            return (
+              <>
+                <svg viewBox={`0 0 ${w} ${h}`} className="h-auto w-full" role="img" aria-label="Evening ramp distribution histogram">
+                  {yTicks.map((t) => (
+                    <g key={t}>
+                      <line x1={p.l} x2={w - p.r} y1={y(t)} y2={y(t)} stroke="rgba(226,228,233,0.08)" />
+                      <text x={p.l - 8} y={y(t) + 3.5} textAnchor="end" className="fill-chrome-muted font-mono text-[10px]">
+                        {t}
+                      </text>
+                    </g>
+                  ))}
+                  {xTicks.map((t) => (
+                    <text key={t} x={x(t)} y={h - 14} textAnchor="middle" className="fill-chrome-muted font-mono text-[10px]">
+                      {Math.round(t)}
+                    </text>
+                  ))}
+                  <text x={(p.l + w - p.r) / 2} y={h - 1} textAnchor="middle" className="fill-chrome-muted font-mono text-[11px]">
+                    max 3-hour rise of net demand (kW)
+                  </text>
+                  <text
+                    x={14}
+                    y={(p.t + h - p.b) / 2}
+                    textAnchor="middle"
+                    transform={`rotate(-90 14 ${(p.t + h - p.b) / 2})`}
+                    className="fill-chrome-muted font-mono text-[11px]"
+                  >
+                    count
+                  </text>
+
+                  {hist.bins.map((b, i) => {
+                    const bx = x(b.x0);
+                    const bw = Math.max(2, x(b.x1) - bx - 1);
+                    const by = y(b.count);
+                    const past = b.x0 >= ramp.threshold_kw;
+                    return (
+                      <rect
+                        key={i}
+                        x={bx}
+                        y={by}
+                        width={bw}
+                        height={Math.max(0, h - p.b - by)}
+                        fill={past ? "#C53030" : "#2B6CB0"}
+                        opacity={hoverBin === i ? 1 : 0.86}
+                        onPointerEnter={() => setHoverBin(i)}
+                        onPointerLeave={() => setHoverBin(null)}
+                      />
+                    );
+                  })}
+
+                  <line x1={thrX} x2={thrX} y1={p.t} y2={h - p.b} stroke="#C53030" strokeWidth="2" />
+                  <text
+                    x={Math.min(w - p.r - 4, thrX + 6)}
+                    y={p.t + 12}
+                    textAnchor={thrX > w * 0.72 ? "end" : "start"}
+                    className="fill-[#fc8181] font-mono text-[10px]"
+                  >
+                    alert threshold ({ramp.threshold_kw} kW, 90th pct of history)
+                  </text>
+                </svg>
+
+                {hb && hoverBin != null && (
+                  <div
+                    className="pointer-events-none absolute top-2 z-20 rounded-xl border border-white/15 bg-black/85 px-3 py-2 font-mono text-xs text-chrome shadow-xl backdrop-blur"
+                    style={{
+                      left: `${((x((hb.x0 + hb.x1) / 2) / w) * 100).toFixed(1)}%`,
+                      transform: `translateX(${hoverBin > hist.bins.length * 0.7 ? "-105%" : "8%"})`,
+                    }}
+                  >
+                    <div className="text-chrome-muted">
+                      {Math.round(hb.x0)} – {Math.round(hb.x1)} kW
+                    </div>
+                    <div>{hb.count} scenarios</div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
+      )}
+    </GlassCard>
+  );
+}
+
 export function ForecastSection() {
   const { meta, date, setDate, day, dayLoading, showActual, setShowActual } = useDashboard();
   return (
@@ -192,6 +344,11 @@ export function ForecastSection() {
             {day ? <Actions day={day} /> : <div className="h-[140px] animate-pulse rounded-2xl bg-white/[0.04]" />}
           </GlassCard>
         </Reveal>
+        {day?.ramp.samples?.length ? (
+          <Reveal className="lg:col-span-6" delay={0.08}>
+            <RampDistribution ramp={day.ramp} />
+          </Reveal>
+        ) : null}
       </div>
     </section>
   );

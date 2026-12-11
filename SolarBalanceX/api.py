@@ -138,7 +138,8 @@ def _ramp(r: dict, rows: np.ndarray) -> dict:
     thr = r["ramp_threshold"]
     p = float(np.mean(ramp > thr))
     return {"alert": p >= 0.5, "probability_pct": int(round(100 * p)),
-            "median_ramp_kw": int(round(float(np.median(ramp)))), "threshold_kw": int(round(thr))}
+            "median_ramp_kw": int(round(float(np.median(ramp)))), "threshold_kw": int(round(thr)),
+            "samples": [round(float(x), 1) for x in ramp]}
 
 
 # ------------------------------------------------------------------ endpoints
@@ -219,8 +220,8 @@ def day(date: str | None = Query(None, description="YYYY-MM-DD"),
 
     hours = []
     for i in range(len(rows)):
-        drivers = gbal.iloc[i].drop("base")
-        drivers = drivers.reindex(drivers.abs().sort_values(ascending=False).index)
+        row_shap = gbal.iloc[i].drop("base")
+        drivers = row_shap.reindex(row_shap.abs().sort_values(ascending=False).index)
         hours.append({
             "hour": int(test.index[rows[i]].hour),
             "balance": {k: _r(s[f"bal_q{k}"].iloc[i]) for k in ("05", "25", "50", "75", "95")},
@@ -231,6 +232,8 @@ def day(date: str | None = Query(None, description="YYYY-MM-DD"),
                        "balance": _r(test["balance_kw"].iloc[rows[i]])},
             "weather": {"temp_fc": _r(test["temp_fc"].iloc[rows[i]]), "cloud_fc": _r(test["cloud_fc"].iloc[rows[i]], 2)},
             "drivers": [{"name": n, "kw": _r(v)} for n, v in drivers.head(4).items()],
+            "shap_base": _r(gbal.iloc[i]["base"], 2),
+            "shap": {n: _r(v, 2) for n, v in row_shap.items()},
         })
 
     kp = {k: {p: _r(bands.loc[k, p], 3 if "coverage" in k or k == "utilisation" else 0) for p in ("p5", "p50", "p95")}
@@ -250,7 +253,7 @@ def day(date: str | None = Query(None, description="YYYY-MM-DD"),
 
 class WhatIf(BaseModel):
     date: str | None = None
-    horizon: str = Field("day", pattern="^(day|week)$")
+    horizon: str = Field("day", pattern="^(day|week|all)$")
     pv_mult: float = Field(1.0, ge=0.25, le=3.0)
     growth_pct: float = Field(0.0, ge=-20, le=50)
     battery_kwh: float = Field(0.0, ge=0, le=4000)
@@ -268,9 +271,11 @@ def whatif(q: WhatIf) -> dict:
     test = r["test"]
     if q.horizon == "day":
         wrows = _rows(r, d)
-    else:
+    elif q.horizon == "week":
         wrows = np.where((test.index >= d) & (test.index < d + pd.Timedelta(days=7)))[0]
-    n_s = 200
+    else:
+        wrows = np.arange(len(test))
+    n_s = 200 if len(wrows) <= 24 * 31 else 80
     Xw = test.iloc[wrows]
     base_pv = r["pv_c"][wrows][:, :n_s].astype(float)
     base_d = r["d_c"][wrows][:, :n_s].astype(float)
@@ -290,11 +295,29 @@ def whatif(q: WhatIf) -> dict:
     for key in ("coverage_pct", "utilisation_pct", "grid_import_kwh", "spilled_surplus_kwh", "deficit_hours"):
         kpis[key] = {"base": _r(base_res[key].median()), "scenario": _r(new_res[key].median()),
                      "p5": _r(new_res[key].quantile(0.05)), "p95": _r(new_res[key].quantile(0.95))}
+    step = 24 if len(wrows) > 24 * 31 else 1
+    idx_s = Xw.index[::step]
+    med_b = np.median(base_pv - base_d, 1)[::step]
+    med_n = np.median(pv_new - d_new, 1)[::step]
+    med_g = np.median(grid, 1)[::step]
+    med_sc = np.median(socs, 1)[::step]
     series = [{"t": ts.strftime("%Y-%m-%dT%H:%M"),
                "base": _r(b), "scenario": _r(n), "grid": _r(g), "soc": _r(sc)}
-              for ts, b, n, g, sc in zip(Xw.index, np.median(base_pv - base_d, 1), np.median(pv_new - d_new, 1),
-                                         np.median(grid, 1), np.median(socs, 1))]
+              for ts, b, n, g, sc in zip(idx_s, med_b, med_n, med_g, med_sc)]
     return {"date": d.strftime("%Y-%m-%d"), "horizon": q.horizon, "kpis": kpis, "series": series}
+
+
+@app.get("/api/sizing")
+def sizing(growth_pct: float = Query(0.0, ge=-20, le=50)) -> dict:
+    r = res()
+    test = r["test"]
+    pv_mults = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
+    batt_sizes = [0, 500, 1000, 2000, 3000, 4000]
+    sweep = WI.sizing_sweep(test["pv_kw"].values, test["demand_kw"].values * (1 + growth_pct / 100),
+                            pv_mults, batt_sizes)
+    hm = sweep.pivot(index="Battery kWh", columns="PV multiplier", values="Hourly coverage %")
+    grid = [[_r(hm.loc[b, m], 1) for m in pv_mults] for b in batt_sizes]
+    return {"pv_mults": pv_mults, "batt_sizes": batt_sizes, "grid": grid}
 
 
 @app.get("/api/evaluation")
