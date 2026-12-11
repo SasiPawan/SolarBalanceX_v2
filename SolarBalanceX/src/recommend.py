@@ -12,9 +12,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 
 import numpy as np
 import pandas as pd
+
+from . import config as C
 
 FLEX_LOADS = "water pumping, EV / e-bike charging, laundry, and lab batch jobs"
 
@@ -151,11 +154,23 @@ JSON plan:
 {plan}"""
 
 
-def llm_narrative(plan: dict, timeout: int = 40) -> tuple[str | None, str]:
-    """Optional. Uses ANTHROPIC_API_KEY or OPENAI_API_KEY if present. Returns (text, provider)."""
+def llm_narrative(plan: dict, timeout: int = 40, api_key: str | None = None) -> tuple[str | None, str]:
+    """Optional. Uses GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY if present. Returns (text, provider)."""
     import requests
     prompt = PROMPT.format(plan=json.dumps(plan, indent=1))
+    gem_key = (api_key or C.get_env("GEMINI_API_KEY")).strip()
     try:
+        if gem_key:
+            model = C.get_env("GEMINI_MODEL", "gemini-3.5-flash-lite") or "gemini-3.5-flash-lite"
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                timeout=timeout,
+                headers={"x-goog-api-key": gem_key, "content-type": "application/json"},
+                json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.2}},
+            )
+            r.raise_for_status()
+            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            return text, f"Gemini ({model})"
         if os.getenv("ANTHROPIC_API_KEY"):
             r = requests.post("https://api.anthropic.com/v1/messages", timeout=timeout,
                               headers={"x-api-key": os.environ["ANTHROPIC_API_KEY"],
@@ -174,6 +189,123 @@ def llm_narrative(plan: dict, timeout: int = 40) -> tuple[str | None, str]:
     except Exception as exc:  # network / key problems -> fall back to template
         return None, f"LLM error: {exc}"
     return None, "no API key set"
+
+
+ADVISOR_PROMPT = """You are an expert campus microgrid & energy operations advisor speaking directly to the facility manager.
+Analyze the probabilistic day-ahead solar-vs-demand forecast below and write original, practical guidance telling the operator what to expect and exactly what to do next.
+
+Requirements:
+1. "briefing": Write a clear, natural-language executive summary (80-120 words, short paragraph or concise bullets—do NOT just echo JSON field names like "Date:" or "Regime:"). Explain the shape of the day, peak solar vs peak demand, and the main SHAP weather/load drivers behind surplus or shortfall.
+2. "actions": Write 4 concrete, prioritized operational actions tailored specifically to today's forecast (do NOT copy generic boilerplate). Cover specific time windows (e.g. pre-cooling/load deferral during deficit hours, shifting EV charging/water pumping/lab batches or battery charging into surplus windows, evening ramp management, and day-ahead grid procurement). Each action must have:
+   - "action": crisp, specific imperative instruction with exact hours
+   - "why": quantitative justification from the forecast (kWh, kW, probability %, or SHAP driver)
+   - "confidence": "High" | "Medium" | "Low"
+
+STRICT GROUNDING RULES:
+- Use ONLY numbers present in the Forecast Context JSON below (or clock hours 0-24 like 08:00 or 14:00).
+- NEVER invent new numbers, percentages, durations (avoid phrases like "30 minutes" or "15%"), or kW/kWh figures not in the JSON.
+- Return ONLY valid JSON matching:
+{{
+  "briefing": "...",
+  "actions": [
+    {{"action": "...", "why": "...", "confidence": "High|Medium|Low"}}
+  ]
+}}
+
+Forecast Context JSON:
+{plan}"""
+
+
+def gemini_advice(plan: dict, forecast_context: dict | None = None, api_key: str | None = None,
+                  model: str | None = None, timeout: int = 30) -> dict:
+    """Generate both a briefing and tailored next-step actions using Gemini, checked by the numeric validator."""
+    import requests
+
+    key = (api_key or C.get_env("GEMINI_API_KEY")).strip()
+    template = template_narrative(plan)
+    if not key:
+        return {
+            "actions": plan.get("actions", []),
+            "briefing": {"text": template, "source": "Template (GEMINI_API_KEY not set in .env)", "validated": True},
+            "gemini_active": False,
+            "error": "Add GEMINI_API_KEY to SolarBalanceX/.env to enable Gemini AI answers.",
+        }
+
+    # Never pass pre-built template `actions` to Gemini so it writes original operational advice.
+    llm_input = dict(forecast_context) if forecast_context is not None else {
+        k: v for k, v in plan.items() if k != "actions"
+    }
+
+    chosen_model = (model or C.get_env("GEMINI_MODEL", "gemini-3.5-flash-lite") or "gemini-3.5-flash-lite").strip()
+    prompt = ADVISOR_PROMPT.format(plan=json.dumps(llm_input, indent=1))
+    try:
+        r = None
+        last_err = ""
+        for attempt in range(3):
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:generateContent",
+                timeout=timeout,
+                headers={"x-goog-api-key": key, "content-type": "application/json"},
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json"},
+                },
+            )
+            if r.ok:
+                break
+            detail = r.text
+            try:
+                detail = r.json().get("error", {}).get("message", detail)
+            except Exception:
+                pass
+            last_err = f"HTTP {r.status_code}: {detail}"
+            if r.status_code in (429, 500, 502, 503, 504) and attempt < 2:
+                time.sleep(0.8 * (attempt + 1))
+                continue
+            raise RuntimeError(last_err)
+        assert r is not None and r.ok
+        raw_text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = json.loads(raw_text)
+        briefing_text = str(parsed.get("briefing") or "").strip()
+        raw_actions = parsed.get("actions") or []
+        actions = [
+            {
+                "action": str(a.get("action", "")).strip(),
+                "why": str(a.get("why", "")).strip(),
+                "confidence": str(a.get("confidence", "Medium")).strip() or "Medium",
+            }
+            for a in raw_actions
+            if isinstance(a, dict) and a.get("action")
+        ]
+        if not briefing_text or not actions:
+            raise ValueError("Gemini returned empty briefing or actions.")
+
+        combined = briefing_text + "\n" + "\n".join(f"{a['action']} {a['why']}" for a in actions)
+        ok, bad = validate_numbers(combined, llm_input)
+        if not ok:
+            return {
+                "actions": plan.get("actions", []),
+                "briefing": {
+                    "text": template,
+                    "source": f"Template (Gemini rejected by hallucination guard: {bad[:5]})",
+                    "validated": True,
+                },
+                "gemini_active": False,
+                "error": f"Gemini output contained ungrounded numbers {bad[:5]}; reverted to verified plan.",
+            }
+        return {
+            "actions": actions,
+            "briefing": {"text": briefing_text, "source": f"Gemini ({chosen_model})", "validated": True},
+            "gemini_active": True,
+            "error": None,
+        }
+    except Exception as exc:
+        return {
+            "actions": plan.get("actions", []),
+            "briefing": {"text": template, "source": "Template (Gemini fallback)", "validated": True},
+            "gemini_active": False,
+            "error": str(exc),
+        }
 
 
 def grounded_narrative(plan: dict, use_llm: bool = False) -> dict:

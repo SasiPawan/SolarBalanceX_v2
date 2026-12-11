@@ -232,7 +232,7 @@ with tabs[1]:
 with tabs[2]:
     st.subheader(f"Action plan for {sel_day:%d %b %Y}")
     batt_for_plan = st.number_input("Battery available on site (kWh, 0 if none)", 0, 5000, 0, 100)
-    use_llm = st.toggle("Use an LLM to write the briefing (needs ANTHROPIC_API_KEY or OPENAI_API_KEY)", value=False)
+    use_llm = st.toggle("Use an LLM to write the briefing (needs GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY)", value=False)
     plan = REC.build_plan(day_sum, res["attr"]["balance"].iloc[rows], reg_name, ramp, bands, battery_kwh=batt_for_plan)
     nar = REC.grounded_narrative(plan, use_llm=use_llm)
     left, right = st.columns([3, 2])

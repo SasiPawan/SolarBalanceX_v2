@@ -49,6 +49,12 @@ type Ctx = {
   setCostSurplus: (v: number) => void;
   showActual: boolean;
   setShowActual: (v: boolean) => void;
+  geminiEnvConfigured: boolean;
+  geminiEnabled: boolean;
+  setGeminiEnabled: (v: boolean) => void;
+  geminiLoading: boolean;
+  geminiError: string | null;
+  refreshGeminiAdvice: () => Promise<void>;
   meta: Meta | null;
   date: string | null;
   setDate: (d: string) => void;
@@ -73,6 +79,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [costDeficit, setCostDeficitState] = useState(12);
   const [costSurplus, setCostSurplusState] = useState(4);
   const [showActual, setShowActual] = useState(true);
+  const [geminiEnvConfigured, setGeminiEnvConfigured] = useState(false);
+  const [geminiEnabled, setGeminiEnabled] = useState(false);
+  const [geminiLoading, setGeminiLoading] = useState(false);
+  const [geminiError, setGeminiError] = useState<string | null>(null);
   const [reloadSeq, setReloadSeq] = useState(0);
 
   const [meta, setMeta] = useState<Meta | null>(null);
@@ -105,6 +115,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setProgress(st.progress ?? 0);
         if (st.source) setDataMode(st.source);
+        if (typeof st.gemini_env_configured === "boolean") {
+          setGeminiEnvConfigured(st.gemini_env_configured);
+          if (st.gemini_env_configured) setGeminiEnabled(true);
+        }
         if (st.error) {
           setUploadError(st.error);
           return toDemo();
@@ -139,7 +153,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   // 1) Find the API (wait while it trains), else fall back to labelled demo data.
   useEffect(() => startPolling(false), [startPolling]);
 
-  // 2) Load the selected day.
+  // 2) Load the selected day (plus Gemini advice if enabled and configured in .env).
   useEffect(() => {
     if (!date || (source !== "live" && source !== "demo")) return;
     if (source === "demo") {
@@ -148,15 +162,55 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     }
     const ac = new AbortController();
     setDayLoading(true);
+    setGeminiError(null);
     api
       .day(date, 0, ac.signal)
-      .then(setDay)
+      .then(async (baseDay) => {
+        if (ac.signal.aborted) return;
+        setDay(baseDay);
+        if (geminiEnabled && geminiEnvConfigured) {
+          setGeminiLoading(true);
+          try {
+            const adv = await api.advice(date, 0, ac.signal);
+            if (ac.signal.aborted) return;
+            setDay((prev) =>
+              prev && prev.date === baseDay.date
+                ? { ...prev, briefing: adv.briefing, plan: { ...prev.plan, actions: adv.actions } }
+                : prev,
+            );
+            setGeminiError(adv.error);
+          } catch (e: unknown) {
+            if ((e as Error).name !== "AbortError") setGeminiError((e as Error).message);
+          } finally {
+            if (!ac.signal.aborted) setGeminiLoading(false);
+          }
+        }
+      })
       .catch((e: unknown) => {
         if ((e as Error).name !== "AbortError") setDay(demoDay(date));
       })
       .finally(() => setDayLoading(false));
     return () => ac.abort();
-  }, [date, source, reloadSeq]);
+  }, [date, source, reloadSeq, geminiEnabled, geminiEnvConfigured]);
+
+  const refreshGeminiAdvice = useCallback(async () => {
+    if (!date || source !== "live") return;
+    setGeminiLoading(true);
+    setGeminiError(null);
+    try {
+      const adv = await api.advice(date, 0);
+      setDay((prev) => (prev ? { ...prev, briefing: adv.briefing, plan: { ...prev.plan, actions: adv.actions } } : prev));
+      if (adv.gemini_active) {
+        setGeminiEnvConfigured(true);
+        setGeminiEnabled(true);
+      }
+      setGeminiError(adv.error);
+    } catch (e: unknown) {
+      setGeminiError((e as Error).message);
+    } finally {
+      setGeminiLoading(false);
+    }
+  }, [date, source]);
 
   const retrainModels = useCallback(async () => {
     setUploadError(null);
@@ -235,6 +289,12 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       setCostSurplus,
       showActual,
       setShowActual,
+      geminiEnvConfigured,
+      geminiEnabled,
+      setGeminiEnabled,
+      geminiLoading,
+      geminiError,
+      refreshGeminiAdvice,
       meta,
       date,
       setDate,
@@ -261,6 +321,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       costSurplus,
       setCostSurplus,
       showActual,
+      geminiEnvConfigured,
+      geminiEnabled,
+      geminiLoading,
+      geminiError,
+      refreshGeminiAdvice,
       meta,
       date,
       setDate,

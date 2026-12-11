@@ -298,8 +298,71 @@ function RampDistribution({ ramp }: { ramp: DayData["ramp"] }) {
   );
 }
 
+function GeminiAdvisorBar() {
+  const {
+    source,
+    geminiEnvConfigured,
+    geminiEnabled,
+    setGeminiEnabled,
+    geminiLoading,
+    geminiError,
+    refreshGeminiAdvice,
+  } = useDashboard();
+
+  return (
+    <GlassCard className="p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div className="mono-label">AI Operations Advisor · Gemini</div>
+          <h3 className="mt-1 font-display text-base font-semibold tracking-tight text-chrome">
+            Forecast-grounded next steps
+          </h3>
+          <p className="mt-0.5 text-xs text-chrome-muted">
+            Generates tailored actions from this day&apos;s surplus/deficit windows, SHAP drivers, and ramp risk (checked by the numeric validator).
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            className={`rounded-xl border px-3 py-2 font-mono text-[0.65rem] uppercase tracking-wider ${
+              geminiEnvConfigured
+                ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+                : "border-white/15 bg-black/30 text-chrome-muted"
+            }`}
+          >
+            {geminiEnvConfigured ? "GEMINI_API_KEY loaded" : "Set key in SolarBalanceX/.env"}
+          </span>
+          <button
+            type="button"
+            disabled={geminiLoading || source !== "live"}
+            onClick={() => void refreshGeminiAdvice()}
+            className="cursor-pointer rounded-xl bg-gradient-to-b from-laser-spec to-laser-deep px-4 py-2 font-mono text-[0.68rem] uppercase tracking-[0.14em] text-white shadow-[0_0_16px_rgba(255,10,60,0.4)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {geminiLoading ? "Thinking..." : "Ask Gemini"}
+          </button>
+          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2 font-mono text-[0.65rem] uppercase tracking-wider text-chrome-muted">
+            <input
+              type="checkbox"
+              checked={geminiEnabled}
+              onChange={(e) => setGeminiEnabled(e.target.checked)}
+              className="cursor-pointer accent-[#ff0a3c]"
+            />
+            Auto on day change
+          </label>
+        </div>
+      </div>
+
+      {geminiError && (
+        <p className="mt-3 rounded-xl border border-laser/40 bg-laser/10 px-3 py-2 font-mono text-xs text-laser-spec">
+          {geminiError}
+        </p>
+      )}
+    </GlassCard>
+  );
+}
+
 export function ForecastSection() {
-  const { meta, date, setDate, day, dayLoading, showActual, setShowActual } = useDashboard();
+  const { meta, date, setDate, day, dayLoading, showActual, setShowActual, geminiLoading } = useDashboard();
   return (
     <section id="forecast" className="relative scroll-mt-16 px-5 py-24 sm:px-10">
       <Reveal className="relative z-20 mb-10 flex flex-wrap items-end justify-between gap-6">
@@ -331,16 +394,19 @@ export function ForecastSection() {
             {day ? <PvDemand hours={day.hours} /> : <div className="h-[200px] animate-pulse rounded-2xl bg-white/[0.04]" />}
           </GlassCard>
         </Reveal>
+        <Reveal className="lg:col-span-6" delay={0.04}>
+          <GeminiAdvisorBar />
+        </Reveal>
         <Reveal className="lg:col-span-4" delay={0.04}>
-          <GlassCard className="h-full p-6">
+          <GlassCard className={`h-full p-6 ${geminiLoading ? "opacity-75" : ""}`}>
             <CardHeader kicker={`Briefing · ${day?.briefing.source ?? "…"}`} title="What to expect"
               right={day?.briefing.validated ? <span className="rounded-full border border-emerald-400/30 px-2.5 py-1 font-mono text-[0.58rem] uppercase tracking-wider text-emerald-300/90">Numbers verified</span> : null} />
             {day ? <Briefing text={day.briefing.text} /> : <div className="h-[140px] animate-pulse rounded-2xl bg-white/[0.04]" />}
           </GlassCard>
         </Reveal>
         <Reveal className="lg:col-span-2" delay={0.1}>
-          <GlassCard className="h-full p-6">
-            <CardHeader kicker="Plan" title="Recommended actions" />
+          <GlassCard className={`h-full p-6 ${geminiLoading ? "opacity-75" : ""}`}>
+            <CardHeader kicker={day?.briefing.source.startsWith("Gemini") ? "Plan · Gemini" : "Plan"} title="Recommended actions" />
             {day ? <Actions day={day} /> : <div className="h-[140px] animate-pulse rounded-2xl bg-white/[0.04]" />}
           </GlassCard>
         </Reveal>

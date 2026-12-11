@@ -1,4 +1,5 @@
 """Central configuration for SolarBalance-X."""
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -6,6 +7,31 @@ DATA_DIR = ROOT / "data"
 ARTIFACT_DIR = ROOT / "artifacts"
 DATA_DIR.mkdir(exist_ok=True)
 ARTIFACT_DIR.mkdir(exist_ok=True)
+
+
+def _read_dotenv() -> dict[str, str]:
+    env_path = ROOT / ".env"
+    parsed: dict[str, str] = {}
+    if not env_path.exists():
+        return parsed
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k:
+            parsed[k] = v
+    return parsed
+
+
+def get_env(name: str, default: str = "") -> str:
+    """Read from process env first, falling back to SolarBalanceX/.env (supports live edits)."""
+    val = (os.getenv(name) or "").strip()
+    if val:
+        return val
+    return _read_dotenv().get(name, default).strip()
 
 # Site (default: a Bengaluru campus)
 LATITUDE = 12.97

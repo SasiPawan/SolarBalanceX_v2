@@ -81,6 +81,14 @@ export type Status = {
   progress: number;
   error: string | null;
   source?: "synthetic" | "upload";
+  gemini_env_configured?: boolean;
+};
+
+export type AdviceResponse = {
+  actions: PlanAction[];
+  briefing: { text: string; source: string; validated: boolean };
+  gemini_active: boolean;
+  error: string | null;
 };
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -98,6 +106,16 @@ export const api = {
     get<Evaluation>(`/api/evaluation?cost_deficit=${costDeficit}&cost_surplus=${costSurplus}`, s),
   sizing: (growthPct = 0, s?: AbortSignal) =>
     get<SizingMap>(`/api/sizing?growth_pct=${growthPct}`, s),
+  advice: async (date: string, batteryKwh = 0, signal?: AbortSignal): Promise<AdviceResponse> => {
+    const r = await fetch("/api/advice", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ date, battery_kwh: batteryKwh }),
+      signal,
+    });
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    return (await r.json()) as AdviceResponse;
+  },
   retrain: async () => {
     const r = await fetch("/api/retrain", { method: "POST" });
     if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);

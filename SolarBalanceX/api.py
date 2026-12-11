@@ -147,7 +147,8 @@ def _ramp(r: dict, rows: np.ndarray) -> dict:
 def status() -> dict:
     return {"ready": _state["res"] is not None, "message": _state["message"],
             "progress": _state["progress"], "error": _state["error"],
-            "source": _state["source"]}
+            "source": _state["source"],
+            "gemini_env_configured": bool(C.get_env("GEMINI_API_KEY"))}
 
 
 @app.post("/api/retrain")
@@ -249,6 +250,44 @@ def day(date: str | None = Query(None, description="YYYY-MM-DD"),
         "plan": plan,
         "briefing": {"text": nar["text"], "source": nar["source"], "validated": bool(nar["validated"])},
     }
+
+
+class AdviceRequest(BaseModel):
+    date: str | None = None
+    battery_kwh: float = Field(0.0, ge=0, le=10000)
+    model: str | None = None
+
+
+@app.post("/api/advice")
+def advice(q: AdviceRequest) -> dict:
+    r = res()
+    d = _resolve_day(r, q.date)
+    rows = _rows(r, d)
+    test = r["test"]
+    s = r["sum_c"].iloc[rows]
+    Qp, Qd = r["Qpv"][rows], r["Qd"][rows]
+    gbal = r["attr"]["balance"].iloc[rows]
+    regime = RG.assign(r["regimes"], s["bal_q50"].values)
+    ramp = _ramp(r, rows)
+    bands = COV.kpis_with_bands(r["pv_c"][rows], r["d_c"][rows])
+    plan = REC.build_plan(s, gbal, regime, ramp, bands, battery_kwh=q.battery_kwh)
+
+    pv_med = Qp[:, 3]
+    d_med = Qd[:, 3]
+    peak_pv_idx = int(np.argmax(pv_med))
+    peak_d_idx = int(np.argmax(d_med))
+    context = {
+        **{k: v for k, v in plan.items() if k != "actions"},
+        "battery_kwh_available": q.battery_kwh,
+        "peak_solar_kw": round(float(pv_med[peak_pv_idx])),
+        "peak_solar_hour": int(test.index[rows[peak_pv_idx]].hour),
+        "peak_demand_kw": round(float(d_med[peak_d_idx])),
+        "peak_demand_hour": int(test.index[rows[peak_d_idx]].hour),
+        "max_temp_fc_c": round(float(test["temp_fc"].iloc[rows].max()), 1),
+        "avg_cloud_cover_pct": round(float(test["cloud_fc"].iloc[rows].mean() * 100)),
+        "count_of_high_risk_deficit_hours": int((s["p_deficit"] >= 0.7).sum()),
+    }
+    return REC.gemini_advice(plan, forecast_context=context, model=q.model)
 
 
 class WhatIf(BaseModel):

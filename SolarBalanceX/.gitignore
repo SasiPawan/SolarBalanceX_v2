@@ -2,3 +2,5 @@ artifacts/
 __pycache__/
 .venv/
 data/user_study.csv
+.env
+.env.*
